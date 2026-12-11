@@ -149,7 +149,7 @@ const SQL_FIRMA = `select jsonb_build_object(
  'indices', (select coalesce(jsonb_agg(indexdef order by indexdef), '[]') from pg_indexes where schemaname = 'public'),
  'politicas', (select coalesce(jsonb_agg(c order by c), '[]') from (select format('%s %s %s %s %s', tablename, policyname, cmd, coalesce(qual, ''), coalesce(with_check, '')) c from pg_policies where schemaname = 'public') x),
  'seguridad_filas', (select coalesce(jsonb_agg(c order by c), '[]') from (select format('%s %s', relname, relrowsecurity) c from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r') x),
- 'funciones', (select coalesce(jsonb_agg(pg_get_functiondef(p.oid) order by p.proname), '[]') from pg_proc p where p.pronamespace = 'public'::regnamespace and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')),
+ 'funciones', (select coalesce(jsonb_agg(replace(pg_get_functiondef(p.oid), E'\\r', '') order by p.proname), '[]') from pg_proc p where p.pronamespace = 'public'::regnamespace and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')),
  'disparadores', (select coalesce(jsonb_agg(pg_get_triggerdef(t.oid) order by t.tgname), '[]') from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relnamespace = 'public'::regnamespace and not t.tgisinternal),
  'buckets', (select coalesce(jsonb_agg(format('%s %s %s', id, public, coalesce(file_size_limit::text, '')) order by id), '[]') from storage.buckets)
 ) as r`;
@@ -223,8 +223,12 @@ async function datos(destino, { reiniciar = false } = {}) {
 
 async function almacen(destino) {
   const o = claves(ORIGEN); const d = claves(destino);
-  const objetos = consulta(ORIGEN, "select name from storage.objects where bucket_id = 'archivos' order by name").map((x) => x.name);
-  console.log(`Copiando ${objetos.length} archivos…`);
+  const lista = "select name, metadata->>'eTag' as e, metadata->>'size' as s from storage.objects where bucket_id = 'archivos' order by name";
+  const enOrigen = consulta(ORIGEN, lista);
+  const yaEstan = new Map(consulta(destino, lista).map((x) => [x.name, `${x.e}|${x.s}`]));
+  // Solo se copia lo que falta o cambió (misma huella y tamaño = ya está): el corte final repite este paso en pocos minutos.
+  const objetos = enOrigen.filter((x) => yaEstan.get(x.name) !== `${x.e}|${x.s}`).map((x) => x.name);
+  console.log(`Archivos en el actual: ${enOrigen.length} · ya idénticos en el nuevo: ${enOrigen.length - objetos.length} · por copiar: ${objetos.length}`);
   const cab = (k, extra = {}) => ({ Authorization: `Bearer ${k.servicio}`, apikey: k.servicio, ...extra });
   const ruta = (p) => p.split("/").map(encodeURIComponent).join("/");
   const sha = (buf) => createHash("sha256").update(buf).digest("hex");
@@ -243,9 +247,10 @@ async function almacen(destino) {
     } catch (e) { mal.push(`${p}: ${e.message}`); }
     if (ok % 50 === 0 && ok) console.log(`  ${ok}/${objetos.length}`);
   }
-  const enNuevo = consulta(destino, "select count(*)::int as n from storage.objects where bucket_id = 'archivos'")[0].n;
-  console.log(`Archivos copiados y verificados: ${ok}/${objetos.length} · en el nuevo: ${enNuevo}`);
-  if (mal.length || enNuevo < objetos.length) { for (const m of mal.slice(0, 10)) console.log("  ✗ " + m); throw new Error("Hay archivos que no se copiaron bien."); }
+  const despues = new Map(consulta(destino, lista).map((x) => [x.name, `${x.e}|${x.s}`]));
+  const distintos = enOrigen.filter((x) => despues.get(x.name) !== `${x.e}|${x.s}`).length;
+  console.log(`Archivos copiados y verificados: ${ok}/${objetos.length} · diferencias finales: ${distintos}`);
+  if (mal.length || distintos) { for (const m of mal.slice(0, 10)) console.log("  ✗ " + m); throw new Error("Hay archivos que no se copiaron bien."); }
   console.log("Almacén idéntico. Siguiente: tareas.");
 }
 
@@ -255,7 +260,9 @@ async function tareas(destino) {
   for (const t of trabajos) {
     const q = (s) => entreComillas(String(s));
     consulta(destino, `select cron.schedule(${q(t.jobname)}, ${q(t.schedule)}, ${q(t.command)});`, { escribir: true });
-    console.log(`  tarea «${t.jobname}» (${t.schedule}) copiada`);
+    // Queda DESACTIVADA hasta el corte: mientras la función use la base anterior, la tarea de esa base es la que debe correr.
+    consulta(destino, `select cron.alter_job((select jobid from cron.job where jobname = ${q(t.jobname)}), active := false);`, { escribir: true });
+    console.log(`  tarea «${t.jobname}» (${t.schedule}) copiada y desactivada hasta el corte`);
   }
   console.log("Tareas copiadas. Siguen llamando a la misma dirección de la función, que no cambia.");
 }
@@ -273,6 +280,7 @@ async function main() {
     case "cortar": {
       const d = claves(validarDestino(destinoArg));
       secretos(ORIGEN, { DB_URL: d.url, DB_SERVICE_KEY: d.servicio }, ["CONGELADO"]);
+      consulta(destinoArg, "select cron.alter_job(jobid, active := true) from cron.job;", { escribir: true });
       return console.log(`La función ahora usa la base de ${destinoArg} y el modo mantenimiento se quitó.`);
     }
     case "volver": secretos(ORIGEN, {}, ["DB_URL", "DB_SERVICE_KEY", "CONGELADO"]); return console.log("La función volvió a la base anterior.");
