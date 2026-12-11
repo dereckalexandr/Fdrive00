@@ -14,6 +14,8 @@
 //   ADMIN_EMAIL           correo del administrador maestro
 //   ADMIN_PASSWORD_HASH   hash PBKDF2 de la clave maestra (scripts/set-admin-password.mjs)
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { conEmpresa, EMPRESA_BASE, esEmpresaId } from "./empresa-core.js";
 import {
   ROLES, PERMISO_IDS, permisosDeRol, permisosEfectivos, limpiarExtra,
   normalizarRut, validarRut, claveValida, claveProvisoria, validarUsuario, validarConfig, configCompleta, ROLES_ASIGNABLES, conVentasPorDefecto } from "./crm-core.js";
@@ -32,13 +34,40 @@ import { esClaveArchivo } from "./archivos-core.js";
 // La base de datos (y su Storage) puede vivir en otro proyecto que el de esta función: DB_URL y DB_SERVICE_KEY lo indican. Sin ellas se usa el
 // proyecto de la propia función. Quitar esos dos secretos devuelve el sistema a la base anterior al instante. (SUPABASE_URL sigue siendo la
 // dirección pública de esta función: catálogo, enlaces y webhooks no cambian.)
-const sb = createClient(
+const sbBase = createClient(
   Deno.env.get("DB_URL") || Deno.env.get("SUPABASE_URL")!,
   Deno.env.get("DB_SERVICE_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   { auth: { persistSession: false } },
 );
 
+// Punto único de acceso por empresa (Fase 2): TODA consulta de la función pasa por `sb`, que está acotado a la empresa de la petición
+// (la de la sesión; en webhooks, formularios públicos y tareas programadas rige Drive Futuro hasta la Fase 4). El cliente sin acotar
+// (sbBase) solo se usa aquí, para armar los acotados. Ver empresa-core.js.
+const alcance = new AsyncLocalStorage<string>();
+const acotados = new Map<string, any>();
+const sbDe = (empresaId: string) => {
+  let c = acotados.get(empresaId);
+  if (!c) { c = conEmpresa(sbBase, empresaId); acotados.set(empresaId, c); }
+  return c;
+};
+const empresaActual = () => alcance.getStore() ?? EMPRESA_BASE;
+const sb: any = {
+  get empresaId() { return empresaActual(); },
+  base: sbBase,
+  from: (t: string) => sbDe(empresaActual()).from(t),
+  rpc: (...a: any[]) => (sbBase.rpc as any)(...a),
+  storage: sbBase.storage,
+};
+
 const TABLE = "kv_store";
+const CODIGO_BASE = "drivefuturo";
+
+// Id de la empresa activa con ese código (la tabla «empresas» es global, no se acota). Suspendida o inexistente → null.
+async function empresaPorCodigo(codigo: string): Promise<string | null> {
+  const { data, error } = await sbBase.from("empresas").select("id, estado").eq("codigo", codigo).maybeSingle();
+  if (error) throw error;
+  return data && data.estado !== "suspendida" ? (data.id as string) : null;
+}
 const SESSION_SECRET = Deno.env.get("SESSION_SECRET") ?? "";
 const ADMIN_EMAIL = (Deno.env.get("ADMIN_EMAIL") ?? "").trim().toLowerCase();
 const ADMIN_PASSWORD_HASH = Deno.env.get("ADMIN_PASSWORD_HASH") ?? "";
@@ -84,10 +113,10 @@ async function hmacKey() {
   return crypto.subtle.importKey("raw", enc.encode(SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-type Session = { role: "admin" | "user"; id: string; exp: number; perms?: string[]; localId?: string | null };
+type Session = { role: "admin" | "user"; id: string; exp: number; emp?: string; perms?: string[]; localId?: string | null };
 
-async function signSession(role: Session["role"], id: string, ttl: number) {
-  const body = b64url(enc.encode(JSON.stringify({ role, id, exp: Math.floor(Date.now() / 1000) + ttl })));
+async function signSession(role: Session["role"], id: string, ttl: number, emp: string = EMPRESA_BASE) {
+  const body = b64url(enc.encode(JSON.stringify({ role, id, emp, exp: Math.floor(Date.now() / 1000) + ttl })));
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(), enc.encode(body)));
   return `${body}.${b64url(sig)}`;
 }
@@ -102,6 +131,9 @@ async function readSession(token: unknown): Promise<Session | null> {
     const s = JSON.parse(new TextDecoder().decode(unb64url(body))) as Session;
     // Las sesiones del ingreso por código (ejecutivo/inspector de la versión anterior) ya no se aceptan.
     if (s.role !== "admin" && s.role !== "user") return null;
+    // Las sesiones anteriores a la Fase 2 no traen empresa: son de Drive Futuro. Una empresa mal formada invalida la sesión.
+    if (s.emp === undefined) s.emp = EMPRESA_BASE;
+    else if (!esEmpresaId(s.emp)) return null;
     return s.exp > Date.now() / 1000 ? s : null;
   } catch {
     return null;
@@ -635,6 +667,8 @@ Deno.serve(async (req) => {
   const ip = (req.headers.get("x-forwarded-for") ?? "unknown").split(",")[0].trim();
   const action = body?.action;
 
+  const sesion0 = typeof body?.token === "string" ? await readSession(body.token) : null;
+  return await alcance.run(sesion0?.emp ?? EMPRESA_BASE, async () => {
   try {
     // Sitio web público: catálogo y solicitudes de los visitantes (no requiere sesión; se valida y limita adentro).
     if (action === "public") {
@@ -723,9 +757,13 @@ Deno.serve(async (req) => {
       const password = typeof body.password === "string" ? body.password : "";
       // Se limita por IP y también por RUT, para frenar a quien pruebe claves de una misma persona.
       if (blocked(ip, "user") || (rut && blocked(rut, "userrut"))) return json({ error: "too_many_attempts" }, 429);
+      // Ingreso por código de empresa + RUT + clave. Sin código se asume la primera automotora (compatibilidad con el ingreso anterior).
+      // Un código que no existe o una empresa suspendida responden igual que una clave mala (no revela qué códigos existen).
+      const codigo = typeof body.empresa === "string" && body.empresa.trim() ? body.empresa.trim().toLowerCase().slice(0, 40) : CODIGO_BASE;
+      const emp = /^[a-z0-9][a-z0-9_-]{1,39}$/.test(codigo) ? await empresaPorCodigo(codigo) : null;
       let u: any = null;
-      if (rut) {
-        const { data, error } = await sb.from("usuarios").select("*").eq("rut", rut).maybeSingle();
+      if (rut && emp) {
+        const { data, error } = await alcance.run(emp, () => sb.from("usuarios").select("*").eq("rut", rut).maybeSingle());
         if (error) {
           if (isMissingTable(error)) return json({ error: "crm_not_installed" }, 503);
           throw error;
@@ -738,8 +776,8 @@ Deno.serve(async (req) => {
         if (rut) await fail(rut, "userrut");
         return json({ error: "invalid_credentials" }, 401);
       }
-      await sb.from("usuarios").update({ ultimo_acceso: new Date().toISOString() }).eq("id", u.id);
-      return json({ token: await signSession("user", u.id, USER_TTL_S), me: await meOf(u) });
+      await alcance.run(emp!, () => sb.from("usuarios").update({ ultimo_acceso: new Date().toISOString() }).eq("id", u.id));
+      return json({ token: await signSession("user", u.id, USER_TTL_S, emp!), me: await alcance.run(emp!, () => meOf(u)) });
     }
 
     // Al recargar la página: confirma que la sesión sigue vigente y devuelve los datos y permisos ACTUALES de la persona.
@@ -849,4 +887,5 @@ Deno.serve(async (req) => {
     console.error("api error:", e);
     return json({ error: "server_error" }, 500);
   }
+  });
 });

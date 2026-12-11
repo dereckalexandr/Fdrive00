@@ -12,6 +12,10 @@ export const MARCADOR = "@archivo:";
 export const MAX_BYTES_ARCHIVO = 12 * 1024 * 1024;
 /** Carpeta raíz del primer cliente. Las rutas quedan guardadas en el marcador, así que al sumar empresas no hay que mover nada. */
 export const ESPACIO_INICIAL = "df";
+/** Carpeta raíz de una empresa en Storage: Drive Futuro conserva «df»; las demás usan los 8 primeros caracteres de su id. */
+export function espacioDeEmpresa(empresaId) {
+  return !empresaId || empresaId === "df000000-0000-4000-8000-000000000001" ? ESPACIO_INICIAL : "e" + String(empresaId).replace(/[^0-9a-f]/gi, "").slice(0, 8).toLowerCase();
+}
 
 export const esClaveArchivo = (key) => typeof key === "string" && PREFIJOS_ARCHIVO.some((p) => key.startsWith(`${p}::`));
 export const esMarcador = (valor) => typeof valor === "string" && valor.startsWith(MARCADOR) && valor.length < 600 && !/\s/.test(valor);

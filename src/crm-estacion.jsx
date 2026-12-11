@@ -28,6 +28,8 @@ const mensaje = (e, porDefecto) => ERRORES[e && e.message] || porDefecto;
 export function LoginPersonal({ onEntrar }) {
   const [rut, setRut] = useState("");
   const [clave, setClave] = useState("");
+  // Código de la automotora (opcional: vacío = la primera, Drive Futuro). Se recuerda en este equipo.
+  const [empresa, setEmpresa] = useState(() => { try { return localStorage.getItem("pista.empresa") || ""; } catch { return ""; } });
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
 
@@ -38,7 +40,9 @@ export function LoginPersonal({ onEntrar }) {
     if (!clave) { setError("Escribe tu clave."); return; }
     setEnviando(true);
     try {
-      const me = await window.auth.userLogin(rut, clave);
+      const codigo = empresa.trim().toLowerCase();
+      const me = await window.auth.userLogin(rut, clave, codigo);
+      try { codigo ? localStorage.setItem("pista.empresa", codigo) : localStorage.removeItem("pista.empresa"); } catch { /* sin almacenamiento local */ }
       onEntrar(me);
     } catch (e) { setError(mensaje(e, "No se pudo ingresar. Inténtalo de nuevo.")); }
     setEnviando(false);
@@ -50,6 +54,9 @@ export function LoginPersonal({ onEntrar }) {
         <h2 className="font-serif text-xl text-stone-900">Ingresa a tu cuenta</h2>
         <p className="text-sm text-stone-500 mt-1">Usa tu RUT y la clave que te entregó el administrador.</p>
       </div>
+      <label className="text-sm text-stone-700 flex flex-col gap-1">Código de empresa <span className="text-xs text-stone-400">(opcional)</span>
+        <input value={empresa} onChange={(e) => setEmpresa(e.target.value)} placeholder="drivefuturo" autoCapitalize="none" autoComplete="organization" className={INPUT} />
+      </label>
       <label className="text-sm text-stone-700 flex flex-col gap-1">RUT
         <input value={rut} onChange={(e) => setRut(e.target.value)} onBlur={() => validarRut(rut) && setRut(formatearRut(rut))}
           placeholder="12.345.678-5" autoComplete="username" inputMode="text" className={`${INPUT} font-mono`} />

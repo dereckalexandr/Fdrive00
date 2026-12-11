@@ -1,7 +1,7 @@
 // Archivos pesados en Supabase Storage (ver archivos-core.js). kv_store guarda solo el marcador «@archivo:<ruta>»;
 // quien pide el archivo recibe la misma dirección data: de siempre, así que ninguna pantalla cambia.
 import {
-  BUCKET_ARCHIVOS, MARCADOR, PREFIJOS_ARCHIVO, MAX_BYTES_ARCHIVO, esClaveArchivo, esMarcador, rutaDeMarcador, marcadorDe, rutaArchivo, leerDataUrl, aDataUrl, archivoEnLaBase,
+  BUCKET_ARCHIVOS, MARCADOR, PREFIJOS_ARCHIVO, MAX_BYTES_ARCHIVO, esClaveArchivo, esMarcador, rutaDeMarcador, marcadorDe, rutaArchivo, espacioDeEmpresa, leerDataUrl, aDataUrl, archivoEnLaBase,
 } from "./archivos-core.js";
 
 const TABLE = "kv_store";
@@ -16,7 +16,7 @@ export async function guardarArchivo(sb: any, key: string, value: string, shared
   if (esClaveArchivo(key) && !esMarcador(value)) {
     const d = leerDataUrl(value);
     if (d && d.bytes.length > 0 && d.bytes.length <= MAX_BYTES_ARCHIVO) {
-      const ruta = rutaArchivo(key);
+      const ruta = rutaArchivo(key, espacioDeEmpresa(sb.empresaId));
       try {
         const up = await sb.storage.from(BUCKET_ARCHIVOS).upload(ruta, d.bytes, { contentType: d.mime, upsert: true });
         if (up.error) console.error("archivos: no se pudo subir a Storage, queda en la base:", up.error.message);
@@ -92,7 +92,7 @@ export async function migrarLote(sb: any, limite = 8) {
       if (!valor || !archivoEnLaBase(key, valor)) continue;
       const d = leerDataUrl(valor);
       if (!d || d.bytes.length === 0 || d.bytes.length > MAX_BYTES_ARCHIVO) { fallos.push(key + ": no es un archivo válido o es muy grande"); continue; }
-      const ruta = rutaArchivo(key);
+      const ruta = rutaArchivo(key, espacioDeEmpresa(sb.empresaId));
       try {
         const up = await sb.storage.from(BUCKET_ARCHIVOS).upload(ruta, d.bytes, { contentType: d.mime, upsert: true });
         if (up.error) { fallos.push(key + ": " + up.error.message); continue; }

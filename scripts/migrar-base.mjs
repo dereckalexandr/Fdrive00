@@ -26,7 +26,7 @@ export const ORIGEN = "lvcmstvcbbvltompunbr";
 const SALTO = String.fromCharCode(10);
 
 // Archivos de una sola vez que no definen esquema (corrigen o cargan datos): no se aplican en un proyecto vacío.
-export const EXCLUIR = new Set(["supabase-crm-docs-vehiculo.sql", "supabase-crm-docs-vehiculo-limpieza.sql", "supabase-crm-empresa-datos.sql"]);
+export const EXCLUIR = new Set(["supabase-crm-docs-vehiculo.sql", "supabase-crm-docs-vehiculo-limpieza.sql", "supabase-crm-empresa-datos.sql", "supabase-crm-empresas-unicos-b.sql"]);
 const PRIMEROS = ["supabase-setup.sql", "supabase-crm-setup.sql"];
 const ULTIMO = "supabase-crm-empresas.sql"; // agrega empresa_id a todas las tablas: va cuando todas existen
 

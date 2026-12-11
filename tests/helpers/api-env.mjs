@@ -57,6 +57,7 @@ const DEFAULTS = {
   fin_nominas: () => ({ id: randomUUID(), creado_en: new Date().toISOString(), actualizado_en: new Date().toISOString() }),
   fin_movimientos: () => ({ id: randomUUID(), archivos: [], recurrente: false, serie_id: null, nomina_id: null, nomina_concepto: null, mes_resultado: null, numero: ++contadorFin, estado: "vigente", cuenta_id: null, cuenta_destino_id: null, vehiculo_id: null, contraparte: null, documento_numero: null, notas: null, anulado_por: null, anulado_en: null, motivo_anulacion: null, creado_en: new Date().toISOString(), actualizado_en: new Date().toISOString() }),
 };
+const EMPRESA_INICIAL = "df000000-0000-4000-8000-000000000001";
 const UNICOS = { prospectos: ["aviso_id"], wa_conversaciones: ["telefono"], vehiculos: ["patente"], usuarios: ["rut"], locales: ["nombre"], roles_permisos: ["rol"], config_negocio: ["clave"], kv_store: ["key"], patentes_consultadas: ["patente"] };
 
 /** Convierte un patrón LIKE/ILIKE de SQL (% = cualquier texto, _ = una letra, \ escapa) a una expresión regular. */
@@ -75,7 +76,7 @@ function patronARegex(patron, insensible) {
 }
 
 export function crearBaseFalsa() {
-  const tablas = { usuarios: [], locales: [], roles_permisos: [], bitacora: [], config_negocio: [], kv_store: [], vehiculos: [], clientes: [], leads: [], lead_eventos: [], tareas: [], cotizaciones: [], reservas: [], cierres: [], avisos: [], tasaciones: [], inspecciones: [], validaciones: [], validacion_docs: [], anuncios: [], anuncio_portales: [], campanias: [], publicaciones_rrss: [], material_vehiculo: [], compras: [], consignaciones: [], cierre_pagos: [], compra_pagos: [], cuentas_empresa: [], fin_movimientos: [], fin_saldos: [], fin_trabajadores: [], fin_nominas: [], prospectos: [], wa_conversaciones: [], wa_mensajes: [], patentes_consultadas: [], alertas_leads: [] };
+  const tablas = { empresas: [{ id: EMPRESA_INICIAL, codigo: "drivefuturo", nombre: "Drive Futuro", plan: "enterprise", estado: "activa" }], usuarios: [], locales: [], roles_permisos: [], bitacora: [], config_negocio: [], kv_store: [], vehiculos: [], clientes: [], leads: [], lead_eventos: [], tareas: [], cotizaciones: [], reservas: [], cierres: [], avisos: [], tasaciones: [], inspecciones: [], validaciones: [], validacion_docs: [], anuncios: [], anuncio_portales: [], campanias: [], publicaciones_rrss: [], material_vehiculo: [], compras: [], consignaciones: [], cierre_pagos: [], compra_pagos: [], cuentas_empresa: [], fin_movimientos: [], fin_saldos: [], fin_trabajadores: [], fin_nominas: [], prospectos: [], wa_conversaciones: [], wa_mensajes: [], patentes_consultadas: [], alertas_leads: [] };
   const consultas = [];
 
   function builder(nombre) {
@@ -106,7 +107,9 @@ export function crearBaseFalsa() {
         return p.then(res, rej);
       },
     };
-    const coincide = (f) => st.filtros.every(([c, v]) => (typeof v === "function" ? v(f[c]) : f[c] === v));
+    // Como en la base real, una fila sin empresa_id pertenece a la empresa inicial (el DEFAULT de la columna).
+    const valorDe = (f, c) => (c === "empresa_id" ? (f[c] ?? EMPRESA_INICIAL) : f[c]);
+    const coincide = (f) => st.filtros.every(([c, v]) => (typeof v === "function" ? v(valorDe(f, c)) : valorDe(f, c) === v));
     function ejecutar() {
       consultas.push({ tabla: nombre, op: st.op, t: performance.now() });
       if (st.uriLarga) return { data: null, error: { message: "414 Request-URI Too Large: el filtro es demasiado largo" } };
@@ -120,7 +123,7 @@ export function crearBaseFalsa() {
       } else if (st.op === "insert" || st.op === "upsert") {
         const nuevo = { ...(DEFAULTS[nombre] ? DEFAULTS[nombre]() : {}), ...st.payload };
         const claves = UNICOS[nombre] || [];
-        const dup = T.find((f) => claves.some((c) => String(f[c]).toLowerCase() === String(nuevo[c]).toLowerCase()));
+        const dup = T.find((f) => (f.empresa_id ?? EMPRESA_INICIAL) === (nuevo.empresa_id ?? EMPRESA_INICIAL) && claves.some((c) => String(f[c]).toLowerCase() === String(nuevo[c]).toLowerCase()));
         if (dup && st.op === "insert") return { data: null, error: { code: "23505", message: "duplicate key" } };
         if (dup) { Object.assign(dup, st.payload); filas = [dup]; } else { T.push(nuevo); filas = [nuevo]; }
       } else if (st.op === "update") {
@@ -265,7 +268,7 @@ export const iniciarFuncion = async () => {
   };
   const core = pathToFileURL(resolve("supabase/functions/api/crm-core.js")).href;
   let src = readFileSync("supabase/functions/api/index.ts", "utf8");
-  src = src.replace("npm:@supabase/supabase-js@2", pathToFileURL(fake).href).replace("./crm-core.js", core).replace("./ventas.ts", pathToFileURL(resolve("supabase/functions/api/ventas.ts")).href).replace("./publico.ts", pathToFileURL(resolve("supabase/functions/api/publico.ts")).href).replace("./alertas.ts", pathToFileURL(resolve("supabase/functions/api/alertas.ts")).href).replace("./patentes-core.js", pathToFileURL(resolve("supabase/functions/api/patentes-core.js")).href).replace("./whatsapp.ts", pathToFileURL(resolve("supabase/functions/api/whatsapp.ts")).href).replace("./ads.ts", pathToFileURL(resolve("supabase/functions/api/ads.ts")).href).replace("./leads-ads.ts", pathToFileURL(resolve("supabase/functions/api/leads-ads.ts")).href).replace("./catalogo.ts", pathToFileURL(resolve("supabase/functions/api/catalogo.ts")).href).replace("./archivos.ts", pathToFileURL(resolve("supabase/functions/api/archivos.ts")).href).replace("./archivos-core.js", pathToFileURL(resolve("supabase/functions/api/archivos-core.js")).href).replace("./claude.ts", pathToFileURL(fakeClaude).href);
+  src = src.replace("npm:@supabase/supabase-js@2", pathToFileURL(fake).href).replace("./crm-core.js", core).replace("./ventas.ts", pathToFileURL(resolve("supabase/functions/api/ventas.ts")).href).replace("./publico.ts", pathToFileURL(resolve("supabase/functions/api/publico.ts")).href).replace("./alertas.ts", pathToFileURL(resolve("supabase/functions/api/alertas.ts")).href).replace("./patentes-core.js", pathToFileURL(resolve("supabase/functions/api/patentes-core.js")).href).replace("./whatsapp.ts", pathToFileURL(resolve("supabase/functions/api/whatsapp.ts")).href).replace("./ads.ts", pathToFileURL(resolve("supabase/functions/api/ads.ts")).href).replace("./leads-ads.ts", pathToFileURL(resolve("supabase/functions/api/leads-ads.ts")).href).replace("./catalogo.ts", pathToFileURL(resolve("supabase/functions/api/catalogo.ts")).href).replace("./archivos.ts", pathToFileURL(resolve("supabase/functions/api/archivos.ts")).href).replace("./archivos-core.js", pathToFileURL(resolve("supabase/functions/api/archivos-core.js")).href).replace("./empresa-core.js", pathToFileURL(resolve("supabase/functions/api/empresa-core.js")).href).replace("./claude.ts", pathToFileURL(fakeClaude).href);
   const archivo = join(dir, "index.mts");
   writeFileSync(archivo, src);
   globalThis.__baseFalsa = db;

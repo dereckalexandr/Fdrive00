@@ -168,8 +168,8 @@ const supabaseAuth = {
   },
   // Personas del CRM: ingresan con RUT y clave. Devuelve sus datos y permisos.
   // No se guarda la clave para reingresar en silencio: si la sesión vence, se avisa.
-  async userLogin(rut, password) {
-    const { token, me } = await call({ action: "userLogin", rut, password });
+  async userLogin(rut, password, empresa) {
+    const { token, me } = await call({ action: "userLogin", rut, password, ...(empresa ? { empresa } : {}) });
     limpiarTodo(); olvidarAprendido();
     sessionToken = token;
     guardarSesion({ tipo: "user", token });
