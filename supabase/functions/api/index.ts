@@ -29,9 +29,12 @@ import { catalogoGet } from "./catalogo.ts";
 import { guardarArchivo, valorDeArchivo, borrarArchivo, estadoMigracion, migrarLote } from "./archivos.ts";
 import { esClaveArchivo } from "./archivos-core.js";
 
+// La base de datos (y su Storage) puede vivir en otro proyecto que el de esta función: DB_URL y DB_SERVICE_KEY lo indican. Sin ellas se usa el
+// proyecto de la propia función. Quitar esos dos secretos devuelve el sistema a la base anterior al instante. (SUPABASE_URL sigue siendo la
+// dirección pública de esta función: catálogo, enlaces y webhooks no cambian.)
 const sb = createClient(
-  Deno.env.get("SUPABASE_URL")!,
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+  Deno.env.get("DB_URL") || Deno.env.get("SUPABASE_URL")!,
+  Deno.env.get("DB_SERVICE_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   { auth: { persistSession: false } },
 );
 
@@ -594,6 +597,8 @@ async function masterOk(email: unknown, password: unknown) {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  // Modo mantenimiento (secreto CONGELADO=1): nada lee ni escribe mientras se traslada la base. Meta y Google reintentan solos los avisos que reciben un 503.
+  if (Deno.env.get("CONGELADO") === "1") return json({ error: "mantenimiento" }, 503);
   // Avisos de WhatsApp (Meta): .../functions/v1/api?whatsapp=1. Se autentican con la firma de Meta (WA_APP_SECRET), no con sesión.
   if (new URL(req.url).searchParams.has("whatsapp")) {
     try { const deps = { sb, audit, rolePermOverrides }; return await webhookWhatsapp(req, { ...deps, pagina: (payload: any) => avisoPaginaMeta(deps, payload), ia: { claude: llamarClaude, claveCargada: claudeConfigurado, modelo: modeloClaude(), urlSitio: String(Deno.env.get("SITIO_URL") || "https://fdrive02.vercel.app").replace(/[/]+$/, "") } }); }

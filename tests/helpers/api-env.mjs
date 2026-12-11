@@ -248,7 +248,7 @@ export const iniciarFuncion = async () => {
   db = crearBaseFalsa();
   const dir = mkdtempSync(join(tmpdir(), "df-api-"));
   const fake = join(dir, "fake-supabase.mjs");
-  writeFileSync(fake, "export const createClient = () => globalThis.__baseFalsa.cliente;\n");
+  writeFileSync(fake, "export const createClient = (...args) => { globalThis.__clienteArgs = args; return globalThis.__baseFalsa.cliente; };\n");
   // Claude simulado: el asistente con IA de WhatsApp llama a «./claude.ts»; en las pruebas responde lo que diga el guion de `ia`.
   const fakeClaude = join(dir, "fake-claude.mjs");
   writeFileSync(fakeClaude, [
