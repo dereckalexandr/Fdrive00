@@ -107,11 +107,11 @@ function secretos(ref, pares, quitar = []) {
     if (Object.keys(pares).length) {
       const f = join(dir, "s.env");
       writeFileSync(f, Object.entries(pares).map(([k, v]) => `${k}=${v}`).join(SALTO) + SALTO);
-      const s = run(["secrets", "set", "--env-file", f, "--project-ref", ref]);
+      const s = run(["secrets", "set", "--env-file", f, "--project-ref", ref, "--yes"]);
       if (s.status !== 0) throw new Error("No se pudo guardar un secreto: " + ((s.stderr || "") + (s.stdout || "")).replace(/\s+/g, " ").slice(-300));
     }
     if (quitar.length) {
-      const u = run(["secrets", "unset", ...quitar, "--project-ref", ref]);
+      const u = run(["secrets", "unset", ...quitar, "--project-ref", ref, "--yes"]);
       if (u.status !== 0) throw new Error("No se pudo quitar un secreto: " + ((u.stderr || "") + (u.stdout || "")).replace(/\s+/g, " ").slice(-300));
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }

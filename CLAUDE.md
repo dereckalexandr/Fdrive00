@@ -5,7 +5,7 @@ El producto se llama **Pista**. Drive Futuro es la primera automotora cliente (p
 ## Stack y lugares
 - Interfaz: React + Vite + Tailwind en `src/` (desplegada en Vercel: CRM en https://app.pistacrm.com, landing en pistacrm.com).
 - Servidor: una Edge Function de Supabase `api` en `supabase/functions/api/` (proyecto `lvcmstvcbbvltompunbr`). Patrón: lógica pura en `*-core.js` (se prueba sin red) y manejadores en `*.ts` (`index.ts` enruta).
-- Base: Postgres de Supabase. Cada cambio de esquema es un archivo `supabase-crm-*.sql` en la raíz, repetible (`if not exists`) y solo aditivo.
+- Base: Postgres de Supabase en São Paulo (proyecto `qwgtfjvevnmjdirgccyq`); la función `api` vive en el proyecto `lvcmstvcbbvltompunbr` y llega a la base por los secretos `DB_URL` y `DB_SERVICE_KEY` (quitarlos = volver a la base anterior, que queda de respaldo). Proyecto nuevo ⇒ dar permisos a `service_role` (`grant all on all tables in schema public to service_role` + default privileges). Cada cambio de esquema es un archivo `supabase-crm-*.sql` en la raíz, repetible (`if not exists`) y solo aditivo.
 - Archivos pesados (fotos, documentos): van a Storage (`archivos-core.js`); en `kv_store` queda un marcador `@archivo:<ruta>`.
 
 ## Comandos

@@ -12,18 +12,19 @@ import { mkdirSync, mkdtempSync, writeFileSync, appendFileSync, readdirSync, rmS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const PROJECT_REF = "lvcmstvcbbvltompunbr";
+// Proyecto donde vive la base de datos (São Paulo, desde 2026-12-11). La función `api` sigue en otro proyecto, pero los datos están aquí.
+const PROJECT_REF = "qwgtfjvevnmjdirgccyq";
 const conservar = Math.max(1, parseInt((process.argv.find((a) => a.startsWith("--conservar=")) || "").split("=")[1], 10) || 8);
 const tmp = mkdtempSync(join(tmpdir(), "df-respaldo-"));
 let n = 0;
 
 /** Ejecuta SQL contra el proyecto y devuelve las filas (con reintentos: cada consulta crea un acceso temporal y a veces falla). Nunca imprime datos. */
-function consulta(sql) {
+function consulta(sql, escribir = false) {
   const archivo = join(tmp, `q${++n}.sql`);
   writeFileSync(archivo, sql);
   let ultimo = "";
   for (let intento = 1; intento <= 4; intento++) {
-    const r = spawnSync("npx", ["supabase", "db", "query", "--linked", "-f", `"${archivo}"`], { shell: true, encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
+    const r = spawnSync("npx", ["supabase", "db", "query", `--remote=${PROJECT_REF}`, escribir ? "--yes" : "--read-only", "-f", `"${archivo}"`], { shell: true, encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
     const ini = r.stdout ? r.stdout.indexOf("{") : -1;
     if (r.status === 0 && ini >= 0) {
       try {
@@ -44,10 +45,6 @@ const raiz = join(process.cwd(), "respaldos");
 const carpeta = join(raiz, sello);
 
 try {
-  // Asegura que la carpeta esté vinculada al proyecto (si ya lo está, no cambia nada).
-  const l = spawnSync("npx", ["supabase", "link", "--project-ref", PROJECT_REF], { shell: true, encoding: "utf8" });
-  if (l.status !== 0) throw new Error("No se pudo vincular el proyecto. ¿Iniciaste sesión con `npx supabase login --token ...`?");
-
   const tablas = consulta("select table_name as t from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1").map((x) => x.t);
   if (tablas.length === 0) throw new Error("No se encontraron tablas.");
   mkdirSync(carpeta, { recursive: true });
@@ -106,7 +103,7 @@ try {
     process.exitCode = 1;
   } else {
     const det = JSON.stringify({ filas: total, tablas: tablas.length, carpeta: sello }).replace(/'/g, "''");
-    consulta(`insert into public.bitacora (actor_tipo, actor_nombre, accion, entidad, detalle) values ('sistema', 'Respaldo', 'respaldo.realizado', 'sistema', '${det}'::jsonb) returning 1 as ok`);
+    consulta(`insert into public.bitacora (actor_tipo, actor_nombre, accion, entidad, detalle) values ('sistema', 'Respaldo', 'respaldo.realizado', 'sistema', '${det}'::jsonb) returning 1 as ok`, true);
     console.log(`\nRespaldo completo: ${total} filas en ${tablas.length} tablas.`);
     // Rotación: se borran solo carpetas con nombre de respaldo, dentro de respaldos/, y solo las más antiguas.
     const previas = readdirSync(raiz).filter((d) => /^\d{4}-\d{2}-\d{2}_\d{4}$/.test(d) && statSync(join(raiz, d)).isDirectory()).sort();
