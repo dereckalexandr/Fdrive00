@@ -14,6 +14,7 @@ const ERRORES = {
   falta_paso_b: "Falta ejecutar en la base el SQL «supabase-crm-empresas-unicos-b.sql» antes de crear otra empresa.",
   empresa_base: "A la primera empresa no se le puede cambiar el plan, el estado ni la clave desde aquí.",
 };
+const contar = (n, uno, varios) => `${n ?? "–"} ${n === 1 ? uno : varios}`;
 const mensaje = (e) => ERRORES[e && e.message] || "No se pudo completar la operación. Inténtalo de nuevo.";
 
 const INPUT = "border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500";
@@ -91,7 +92,7 @@ export function EmpresasTab() {
               <li key={e.id} className="py-3 flex flex-wrap items-center gap-3 text-sm">
                 <div className="min-w-[12rem] flex-1">
                   <p className="text-stone-900 font-medium">{e.nombre} <span className="font-mono text-xs text-stone-400">{e.codigo}</span></p>
-                  <p className="text-xs text-stone-500">{e.uso.locales} locales · {e.uso.usuarios} usuarios · {e.uso.vehiculos} vehículos</p>
+                  <p className="text-xs text-stone-500">{contar(e.uso.locales, "local", "locales")} · {contar(e.uso.usuarios, "usuario", "usuarios")} · {contar(e.uso.vehiculos, "vehículo", "vehículos")}</p>
                 </div>
                 <select aria-label={`Plan de ${e.nombre}`} className={INPUT} value={e.plan} disabled={e.base || ocupado} onChange={(ev) => cambiar(e, { plan: ev.target.value })}>
                   {PLANES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
