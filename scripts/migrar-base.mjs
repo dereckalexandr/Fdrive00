@@ -28,13 +28,14 @@ const SALTO = String.fromCharCode(10);
 // Archivos de una sola vez que no definen esquema (corrigen o cargan datos): no se aplican en un proyecto vacío.
 export const EXCLUIR = new Set(["supabase-crm-docs-vehiculo.sql", "supabase-crm-docs-vehiculo-limpieza.sql", "supabase-crm-empresa-datos.sql", "supabase-crm-empresas-unicos-b.sql"]);
 const PRIMEROS = ["supabase-setup.sql", "supabase-crm-setup.sql"];
-const ULTIMO = "supabase-crm-empresas.sql"; // agrega empresa_id a todas las tablas: va cuando todas existen
+// empresas.sql agrega empresa_id a todas las tablas (va cuando todas existen); luego, lo que depende de esa columna.
+const ULTIMOS = ["supabase-crm-empresas.sql", "supabase-crm-empresas-unicos.sql", "supabase-crm-empresas-integridad.sql"];
 
 /** Orden en que se aplican los archivos de esquema. */
 export function ordenEsquema(archivos) {
   const sql = archivos.filter((f) => /^supabase.*\.sql$/.test(f) && !EXCLUIR.has(f));
-  const medio = sql.filter((f) => !PRIMEROS.includes(f) && f !== ULTIMO).sort();
-  return [...PRIMEROS.filter((f) => sql.includes(f)), ...medio, ...(sql.includes(ULTIMO) ? [ULTIMO] : [])];
+  const medio = sql.filter((f) => !PRIMEROS.includes(f) && !ULTIMOS.includes(f)).sort();
+  return [...PRIMEROS.filter((f) => sql.includes(f)), ...medio, ...ULTIMOS.filter((f) => sql.includes(f))];
 }
 
 /** Ref de proyecto válido y distinto del actual (jamás se escribe en el proyecto en uso por este camino). */

@@ -55,3 +55,13 @@ test("El código de empresa tiene un formato seguro para el ingreso", () => {
   for (const mal of ["", "A", "Drive Futuro", "-x", "x".repeat(41), "dr/ive", "ñandu"]) assert.ok(!re.test(mal), mal);
   assert.match(migracion, /\^\[a-z0-9\]\[a-z0-9_-\]\{1,39\}\$/);
 });
+
+test("La integridad entre empresas es repetible, no toca datos y cubre toda relación por disparador", () => {
+  const s = sql("supabase-crm-empresas-integridad.sql").replace(/^\s*--.*$/gm, "");
+  assert.ok(!/\b(drop\s|truncate|delete\s+from|insert\s+into|update\s+[a-z_]+\s+set|foreign key|create policy|disable row level)/i.test(s), "solo agrega funciones y disparadores");
+  assert.match(s, /create or replace function verificar_misma_empresa\(\)/);
+  assert.match(s, /create or replace trigger misma_empresa before insert or update/);
+  assert.match(s, /contype = 'f'/, "las relaciones se leen de las llaves foráneas reales");
+  assert.match(s, /no puede cambiar de empresa/);
+  assert.match(s, /enable row level security/);
+});

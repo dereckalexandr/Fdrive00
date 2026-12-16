@@ -24,9 +24,9 @@ Todo dato pertenece a una automotora. Una tabla sin `empresa_id` mezclaría dato
    create index if not exists <tabla>_local_idx on <tabla> (local_id, creado_en desc);
    alter table <tabla> enable row level security;  -- sin políticas: solo la función del servidor accede
    ```
-   - El valor por defecto de `empresa_id` es Drive Futuro hasta la Fase 2 (claves únicas por empresa y valor por defecto fuera). Si hay una clave única, **inclúyela con `empresa_id`** (`unique (empresa_id, ...)`) para no tener que corregirla después.
+   - El valor por defecto de `empresa_id` es Drive Futuro hasta que haya una segunda empresa (entonces se quita). Si hay una clave única, **inclúyela con `empresa_id`** (`unique (empresa_id, ...)`) para no tener que corregirla después.
    - Si la tabla es **dato público compartido** (como `patentes_consultadas`), agrégala a `GLOBALES` en `tests/empresas-esquema.test.mjs` y justifícalo en el SQL.
-3. **Lógica**: reglas puras en `supabase/functions/api/<tema>-core.js`; manejadores en `<tema>.ts` y registro en `index.ts`. Toda consulta nueva filtra además por `empresa_id` cuando exista el punto único de acceso (Fase 2); mientras tanto, déjala preparada para eso.
+3. **Lógica**: reglas puras en `supabase/functions/api/<tema>-core.js`; manejadores en `<tema>.ts` y registro en `index.ts`. Las consultas van por `sb` (ya acotado a la empresa: no crees otro cliente). Después de crear la tabla o una relación nueva, vuelve a ejecutar `supabase-crm-empresas-integridad.sql` (incluye ese paso en el despliegue).
 4. **Pruebas**: `tests/<tema>-api.test.mjs` con `tests/helpers/api-env.mjs` (base simulada). Si el cliente lee con una operación nueva y no escribe nada, agrégala a `LECTURAS_NOMBRADAS` en `src/cache-cliente.js`.
 5. **Verificar**: `npm test` (incluye la guarda de `empresa_id`) y `npx vite build`.
 6. **Entregar** con la skill `desplegar` (SQL completo en bloque, función, push). Migraciones grandes: pedir antes `node scripts/respaldo.mjs`.

@@ -9,12 +9,12 @@ El producto se llama **Pista**. Drive Futuro es la primera automotora cliente (p
 - Archivos pesados (fotos, documentos): van a Storage (`archivos-core.js`); en `kv_store` queda un marcador `@archivo:<ruta>`.
 
 ## Comandos
-- Pruebas: `npm test` (node --test, ~40 s, hoy 959). Compilar: `npx vite build`. Demo local: `preview_start` con `demo` (puerto 5199).
+- Pruebas: `npm test` (node --test, ~40 s, hoy 961). Compilar: `npx vite build`. Demo local: `preview_start` con `demo` (puerto 5199).
 - Respaldo de datos: `node scripts/respaldo.mjs`. Despliegue de la función: `node scripts/deploy-api.mjs` (ver la skill `desplegar`).
 
 ## Reglas del proyecto
 - Al terminar cada cambio: pruebas + compilación, **commit y `git push origin main` sin preguntar**; el commit termina con la línea Co-Authored-By indicada por el sistema.
-- **Tabla nueva ⇒ `empresa_id uuid not null references empresas(id)` + índice** (modelo multiempresa). `tests/empresas-esquema.test.mjs` falla si se olvida. Las claves únicas por empresa y la seguridad por empresa son la Fase 2 (pendiente).
+- **Tabla nueva ⇒ `empresa_id uuid not null references empresas(id)` + índice** (modelo multiempresa). `tests/empresas-esquema.test.mjs` falla si se olvida. Después de crear tabla o relación nueva, volver a ejecutar `supabase-crm-empresas-integridad.sql` (disparadores que impiden apuntar a datos de otra empresa; RLS activa sin políticas).
 - **Acceso a la base por empresa (Fase 2)**: toda consulta del servidor pasa por `sb` de `index.ts`, un cliente acotado a la empresa de la sesión (`empresa-core.js`: filtra por `empresa_id`, fuerza `empresa_id` al escribir y usa `empresa_id,<clave>` en los `upsert`). **Nunca** crear otro `createClient` ni usar `sbBase` fuera de `index.ts` (hay una prueba que lo impide). La empresa sale de la sesión (`emp` en el token), nunca de la petición. Webhooks, formularios públicos y cron usan Drive Futuro hasta la Fase 4. Ingreso: código de empresa (opcional, por defecto `drivefuturo`) + RUT + clave. Claves únicas por empresa: `supabase-crm-empresas-unicos.sql` (paso A, ya) y `-unicos-b.sql` (paso B: quita las globales; solo al dar de alta la segunda empresa).
 - **Caché del cliente** (`src/cache-cliente.js`): una lectura nueva con nombre propio se agrega a `LECTURAS_NOMBRADAS` solo si NO escribe nada; las de WhatsApp/sistema/archivos son vivas y nunca se guardan. Cualquier cambio vacía la caché. Nunca llamar `setTimeout` como método de otro objeto.
 - Cada ejecución del servidor paga latencia por consulta a la base (cruce de región): minimizar las rondas y usar `Promise.all` cuando las consultas son independientes.

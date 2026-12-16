@@ -7,7 +7,7 @@ import { ordenEsquema, validarDestino, diferencias, entreComillas, ORIGEN, EXCLU
 test("El esquema se aplica con los dos archivos base primero y el de empresas al final; los archivos de una sola vez se omiten", () => {
   const o = ordenEsquema(readdirSync(new URL("../", import.meta.url)));
   assert.deepEqual(o.slice(0, 2), ["supabase-setup.sql", "supabase-crm-setup.sql"]);
-  assert.equal(o.at(-1), "supabase-crm-empresas.sql");
+  assert.deepEqual(o.slice(-3), ["supabase-crm-empresas.sql", "supabase-crm-empresas-unicos.sql", "supabase-crm-empresas-integridad.sql"]);
   for (const f of EXCLUIR) assert.ok(!o.includes(f), f);
   assert.ok(o.includes("supabase-crm-archivos.sql") && o.includes("supabase-crm-whatsapp.sql"));
   assert.equal(new Set(o).size, o.length);
