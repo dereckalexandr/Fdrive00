@@ -9,7 +9,7 @@ El producto se llama **Pista**. Drive Futuro es la primera automotora cliente (p
 - Archivos pesados (fotos, documentos): van a Storage (`archivos-core.js`); en `kv_store` queda un marcador `@archivo:<ruta>`.
 
 ## Comandos
-- Pruebas: `npm test` (node --test, ~40 s, hoy 961). Compilar: `npx vite build`. Demo local: `preview_start` con `demo` (puerto 5199).
+- Pruebas: `npm test` (node --test, ~40 s, hoy 960). Compilar: `npx vite build`. Demo local: `preview_start` con `demo` (puerto 5199).
 - Respaldo de datos: `node scripts/respaldo.mjs`. Despliegue de la función: `node scripts/deploy-api.mjs` (ver la skill `desplegar`).
 
 ## Reglas del proyecto
