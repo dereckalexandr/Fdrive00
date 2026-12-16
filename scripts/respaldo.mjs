@@ -24,7 +24,7 @@ function consulta(sql, escribir = false) {
   writeFileSync(archivo, sql);
   let ultimo = "";
   for (let intento = 1; intento <= 4; intento++) {
-    const r = spawnSync("npx", ["supabase", "db", "query", `--remote=${PROJECT_REF}`, escribir ? "--yes" : "--read-only", "-f", `"${archivo}"`], { shell: true, encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
+    const r = spawnSync("npx", ["supabase", "db", "query", `--remote=${PROJECT_REF}`, escribir ? "--yes" : "--read-only", "-o", "json", "-f", `"${archivo}"`], { shell: true, encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
     const ini = r.stdout ? r.stdout.indexOf("{") : -1;
     if (r.status === 0 && ini >= 0) {
       try {
