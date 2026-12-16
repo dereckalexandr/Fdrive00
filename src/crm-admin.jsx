@@ -7,6 +7,7 @@
  * ----------------------------------------------------------------
  */
 import { EmpresasTab, usePerfilAdmin } from "./crm-empresas.jsx";
+import { MarcaConfig } from "./crm-marca.jsx";
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from "react";
 // La gráfica pesa mucho: se carga recién cuando se abre el resumen.
 const GraficoActividad = lazy(() => import("./charts.jsx").then((m) => ({ default: m.GraficoActividad })));
@@ -602,7 +603,6 @@ function SitioWebConfig({ c, ok, mal }) {
   };
   return (
     <Tarjeta titulo="Sitio web público" ayuda="Lo que ven los visitantes en el catálogo de la dirección principal del sitio. Los vehículos disponibles y reservados se publican solos.">
-      <Fila clave="sitio_nombre" etiqueta="Nombre del negocio" valor={c.sitio_nombre} />
       <Fila clave="sitio_whatsapp" etiqueta="WhatsApp" ayuda="Con código de país y sin símbolos, por ejemplo 56912345678. Vacío = sin botón de WhatsApp." valor={c.sitio_whatsapp} ancho="w-48" placeholder="56912345678" />
       <Fila clave="sitio_direccion" etiqueta="Dirección" valor={c.sitio_direccion} placeholder="Calle 123, Comuna" />
       <NumeroEditor clave="tasa_mensual_web" etiqueta="Tasa mensual para la cuota referencial del financiamiento" valor={c.tasa_mensual_web} sufijo="% mes" paso="0.1" onGuardado={ok} onError={mal} />
@@ -833,6 +833,7 @@ function AfpYUfConfig() {
 }
 
 function ConfigTab() {
+  const perfil = usePerfilAdmin();
   const { cargando, error, datos, recargar } = useCarga(() => crm("config.get"), []);
   const [msg, setMsg] = useState({ tipo: "", texto: "" });
   const ok = async () => { setMsg({ tipo: "ok", texto: "Guardado ✓" }); await recargar(); };
@@ -844,6 +845,7 @@ function ConfigTab() {
     <>
       <Aviso tipo="info">Estos catálogos y metas los usarán los perfiles de Ejecutivo y Jefe Local a medida que se construyan. Cada cambio queda en la bitácora.</Aviso>
       {msg.texto && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
+      <MarcaConfig nombre={c.sitio_nombre} onGuardado={ok} onError={mal} />
       <LocalesPanel />
       <ListaEditor clave="fuentes_lead" titulo="Fuentes de leads" ayuda="De dónde llegan los clientes interesados." valores={c.fuentes_lead} onGuardado={ok} onError={mal} />
       <ListaEditor clave="motivos_perdida" titulo="Motivos de pérdida" ayuda="Para registrar por qué no se concretó un negocio." valores={c.motivos_perdida} onGuardado={ok} onError={mal} />
@@ -851,7 +853,7 @@ function ConfigTab() {
         <NumeroEditor clave="vigencia_cotizacion_dias" etiqueta="Vigencia de una cotización" valor={c.vigencia_cotizacion_dias} sufijo="días" paso="1" onGuardado={ok} onError={mal} />
         <NumeroEditor clave="dias_reserva" etiqueta="Duración de una reserva" valor={c.dias_reserva} sufijo="días" paso="1" onGuardado={ok} onError={mal} />
       </Tarjeta>
-      <SitioWebConfig c={c} ok={ok} mal={mal} />
+      {perfil.plataforma && <SitioWebConfig c={c} ok={ok} mal={mal} />}
       <AfpYUfConfig />
       <TextoEditor clave="condiciones_cotizacion" titulo="Condiciones en el PDF de la cotización" ayuda="Este texto aparece al final de cada cotización que se entrega al cliente. Redáctalo con tus condiciones comerciales." valor={c.condiciones_cotizacion} onGuardado={ok} onError={mal} />
       <Tarjeta titulo="Alertas del panel de gestión" ayuda="Cuándo el panel del Jefe Local marca un lead como desatendido o detenido.">

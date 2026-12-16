@@ -6,6 +6,7 @@
  * permisos de la persona y deja a la vista los que vienen en camino.
  * ----------------------------------------------------------------
  */
+import { useMarca } from "./marca.js";
 import { Icono, Iniciales } from "./iconos.jsx";
 import React, { useState } from "react";
 import { ROLES, PERMISOS, tienePermiso, validarRut, formatearRut, claveValida } from "../supabase/functions/api/crm-core.js";
@@ -130,6 +131,7 @@ const ACENTOS = {
 };
 
 export function EstacionTrabajo({ me, onAbrir, onSalir }) {
+  const marca = useMarca();
   const abiertos = MODULOS_ACTIVOS.filter((m) => m.permisos.some((p) => tienePermiso(me.permisos, p)));
 
   return (
@@ -137,9 +139,11 @@ export function EstacionTrabajo({ me, onAbrir, onSalir }) {
       <div className="bg-stone-900 text-stone-100">
         <div className="max-w-5xl mx-auto px-4 md:px-6 py-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
-            <Iniciales nombre={me.nombre} className="w-12 h-12 text-base" />
+            {marca.logo
+              ? <img src={marca.logo} alt={marca.nombre} className="h-12 max-w-[140px] object-contain bg-white rounded p-1 shrink-0" />
+              : <Iniciales nombre={me.nombre} className="w-12 h-12 text-base" />}
             <div className="min-w-0">
-              <p className="text-xs uppercase tracking-widest text-stone-400 mb-0.5 truncate">Estación de trabajo{me.local ? ` · ${me.local.nombre}` : ""}</p>
+              <p className="text-xs uppercase tracking-widest text-stone-400 mb-0.5 truncate">{marca.nombre || "Estación de trabajo"}{me.local ? ` · ${me.local.nombre}` : ""}</p>
               <h1 className="font-serif text-xl md:text-2xl truncate">{me.nombre}</h1>
               <p className="text-sm text-stone-400 truncate">{me.roles.map(rolNombre).join(" · ")}</p>
             </div>

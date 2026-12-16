@@ -5,6 +5,7 @@ import { CHECKLIST_SECTIONS, TASACION_SECTIONS, getTasacionSectionItems, ESTADOS
 import { saveDraft, loadDraft, clearDraft, isMeaningful } from "./drafts.js";
 import { computeTasacionTotals, computeValorFinal } from "./tasacion-totals.js";
 import TasacionCompra from "./estimador-compra.jsx";
+import { useMarca } from "./marca.js";
 import { AdminCrmPanel, PESTANAS_CRM, usePestanasCrm } from "./crm-admin.jsx";
 import { ModuloVentas } from "./crm-ventas.jsx";
 import { InputDinero } from "./campo-dinero.jsx";
@@ -1617,12 +1618,14 @@ function AdminAuthGate({ onSuccess, onExit }) {
 function AdminDashboard({ onExit }) {
   const [tab, setTab] = useGuardado("admin", "crm-reportes", [...PESTANAS_CRM.map(([id]) => id), "crm-empresas"]);
   const pestanas = usePestanasCrm();
+  const marca = useMarca();
   return (
     <div className="min-h-screen bg-stone-100 pb-16">
       <div className="bg-stone-900 text-stone-100">
         <div className="marco-crm py-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <p className="text-xs uppercase tracking-widest text-stone-400 mb-1">Panel administrador</p>
+            {marca.logo && <img src={marca.logo} alt={marca.nombre} className="h-10 max-w-[160px] object-contain bg-white rounded p-1 mb-2" />}
+            <p className="text-xs uppercase tracking-widest text-stone-400 mb-1">Panel administrador{marca.nombre ? ` · ${marca.nombre}` : ""}</p>
             <h1 className="font-serif text-2xl md:text-3xl">Administración de la plataforma</h1>
           </div>
           <button onClick={onExit} className="self-start md:self-auto border border-stone-700 px-3 py-1.5 text-sm text-stone-300 hover:bg-stone-800">Salir</button>

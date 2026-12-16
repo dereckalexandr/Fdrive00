@@ -112,9 +112,9 @@ export function extractChileautosListings(doc, loc) {
 
 /** Texto del cuadro que aparece en Chileautos al copiar (autocontenida, sin comentarios). */
 function mensajeChileautos(r) {
-  if (r.sinResultados) return { texto: "Drive Futuro: Chileautos no tiene avisos exactos para este filtro.", mal: true };
-  if (!r.listings.length) return { texto: "Drive Futuro: no encontré avisos en esta página. Úsalo en la lista de resultados.", mal: true };
-  return { texto: "Drive Futuro: " + r.listings.length + " avisos copiados. Vuelve a la app y pégalos.", mal: false };
+  if (r.sinResultados) return { texto: "Pista: Chileautos no tiene avisos exactos para este filtro.", mal: true };
+  if (!r.listings.length) return { texto: "Pista: no encontré avisos en esta página. Úsalo en la lista de resultados.", mal: true };
+  return { texto: "Pista: " + r.listings.length + " avisos copiados. Vuelve a la app y pégalos.", mal: false };
 }
 
 /** Código `javascript:` del marcador (copia los avisos al portapapeles y avisa en la página). */
@@ -149,9 +149,9 @@ export function extractChileautosFicha(doc, loc) {
 }
 
 function mensajeFicha(r) {
-  if (!r.id) return { texto: "Drive Futuro: abre la ficha de un aviso y vuelve a pulsar el marcador.", mal: true };
-  if (!r.telefono) return { texto: "Drive Futuro: no veo el teléfono. Pulsa «Ver n° de teléfono» en la ficha y vuelve a pulsar el marcador.", mal: true };
-  return { texto: "Drive Futuro: teléfono copiado (" + r.telefono + "). Vuelve a la app y pégalo.", mal: false };
+  if (!r.id) return { texto: "Pista: abre la ficha de un aviso y vuelve a pulsar el marcador.", mal: true };
+  if (!r.telefono) return { texto: "Pista: no veo el teléfono. Pulsa «Ver n° de teléfono» en la ficha y vuelve a pulsar el marcador.", mal: true };
+  return { texto: "Pista: teléfono copiado (" + r.telefono + "). Vuelve a la app y pégalo.", mal: false };
 }
 
 export function buildBookmarkletFichaHref() {

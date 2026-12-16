@@ -10,11 +10,11 @@ import "./index.css";
 // usa localStorage como respaldo para poder seguir probando localmente.
 if (hasSupabaseConfig()) {
   installSupabaseStorage();
-  console.info("[Drive Futuro] Almacenamiento: Supabase");
+  console.info("[Pista] Almacenamiento: Supabase");
 } else {
   installStorageShim();
   console.warn(
-    "[Drive Futuro] No se encontraron variables de Supabase (VITE_SUPABASE_*). " +
+    "[Pista] No se encontraron variables de Supabase (VITE_SUPABASE_*). " +
     "Usando localStorage como respaldo: los datos NO se compartirán entre dispositivos. " +
     "Revisa el README para configurar Supabase."
   );

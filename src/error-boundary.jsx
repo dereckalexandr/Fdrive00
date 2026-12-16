@@ -19,7 +19,7 @@ export class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     // Queda en la consola del navegador (F12) para poder diagnosticarlo.
-    console.error("[Drive Futuro] Error al dibujar la pantalla:", error, info && info.componentStack);
+    console.error("[Pista] Error al dibujar la pantalla:", error, info && info.componentStack);
   }
 
   componentDidUpdate(prev) {

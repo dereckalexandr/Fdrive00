@@ -110,9 +110,9 @@ export function extractPatenteChile(doc, loc) {
 /** Texto del cuadro que aparece en la página al copiar (autocontenida, sin comentarios). */
 function mensajePatente(r) {
   if (r.marca && r.modelo && r.anio) {
-    return { texto: "Drive Futuro: copiado " + (r.patente ? r.patente + " · " : "") + r.marca + " " + r.modelo + " " + r.anio + ". Vuelve a la app y pégalo.", mal: false };
+    return { texto: "Pista: copiado " + (r.patente ? r.patente + " · " : "") + r.marca + " " + r.modelo + " " + r.anio + ". Vuelve a la app y pégalo.", mal: false };
   }
-  return { texto: "Drive Futuro: no encontré marca, modelo y año en esta página. Abre la ficha del vehículo y vuelve a pulsar el favorito.", mal: true };
+  return { texto: "Pista: no encontré marca, modelo y año en esta página. Abre la ficha del vehículo y vuelve a pulsar el favorito.", mal: true };
 }
 
 /** Código `javascript:` del marcador. */

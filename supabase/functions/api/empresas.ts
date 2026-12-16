@@ -50,6 +50,8 @@ export async function empresasOp(h: HerramientasEmpresas, op: string, body: any)
       recuperacion = await h.enEmpresa(id, () => h.guardarAdmin(d.adminEmail, clave));
       const loc = await h.enEmpresa(id, () => sb.from("locales").insert({ nombre: d.local, direccion: null }).select().single());
       if ((loc as any).error) throw (loc as any).error;
+      const nom = await h.enEmpresa(id, () => sb.from("config_negocio").upsert({ clave: "sitio_nombre", valor: d.nombre, actualizado_en: new Date().toISOString() }, { onConflict: "clave" }));
+      if ((nom as any).error) throw (nom as any).error;
     } catch (e) {
       // Sin administrador o sin local la empresa no sirve: se deshace el alta.
       await h.enEmpresa(id, () => sb.from("kv_store").delete().eq("key", "admin_auth"));

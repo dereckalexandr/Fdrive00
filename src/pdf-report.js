@@ -13,6 +13,7 @@
 
 import { computeTasacionTotals, computeValorFinal } from "./tasacion-totals.js";
 import { calcularCotizacion } from "../supabase/functions/api/ventas-core.js";
+import { getMarca } from "./marca.js";
 import { contratoConsignacion } from "../supabase/functions/api/contrato-consignacion-core.js";
 import { contratoCompraventa } from "../supabase/functions/api/contrato-compraventa-core.js";
 
@@ -121,8 +122,16 @@ class PdfDoc {
     this.ops.push(`q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${(x + (w - dw) / 2).toFixed(2)} ${(y + (h - dh) / 2).toFixed(2)} cm /Im${idx + 1} Do Q`);
   }
 
-  title(main, sub, marca = "DRIVE FUTURO") {
-    if (marca) this.text(MARGIN, this.y - 8, marca, { size: 8, bold: true, gray: 0.45 });
+  // Sin `marca`: documentos de la automotora (su logo, o su nombre). Con texto: el emisor que indique cada documento.
+  title(main, sub, marca) {
+    const propia = getMarca();
+    const logo = marca === undefined && propia.logo ? leerJpeg(propia.logo) : null;
+    const texto = marca === undefined ? propia.nombre.toUpperCase() : marca;
+    if (logo) {
+      const k = Math.min(140 / logo.width, 36 / logo.height);
+      this.image(logo, MARGIN, this.y - logo.height * k, logo.width * k, logo.height * k);
+      this.y -= logo.height * k + 4;
+    } else if (texto) this.text(MARGIN, this.y - 8, texto, { size: 8, bold: true, gray: 0.45 });
     this.y -= 26;
     this.text(MARGIN, this.y, main, { size: 18, bold: true });
     this.y -= 18;
@@ -415,7 +424,7 @@ export function leerJpeg(dataUrl) {
 export function buildCotizacionPdf(c, { fmt }) {
   const folio = `COT-${String(c.numero || 0).padStart(6, "0")}`;
   const v = c.vehiculo || {};
-  const pdf = new PdfDoc(`Cotización ${folio} · ${[v.marca, v.modelo].filter(Boolean).join(" ")} · ${c.local || "Drive Futuro"}`);
+  const pdf = new PdfDoc(`Cotización ${folio} · ${[v.marca, v.modelo].filter(Boolean).join(" ")} · ${c.local || getMarca().nombre}`);
   pdf.title(`Cotización ${folio}`, `${fechaLarga(c.fecha)}${c.vigenciaHasta ? ` · Válida hasta el ${fechaLarga(c.vigenciaHasta)}` : ""}`);
 
   const cli = c.cliente || {};
@@ -484,7 +493,7 @@ export function buildCotizacionPdf(c, { fmt }) {
  */
 export function buildNotaCompraPdf(n, { fmt }) {
   const v = n.vehiculo || {};
-  const pdf = new PdfDoc(`Nota de compra ${n.folio} · ${[v.marca, v.modelo].filter(Boolean).join(" ")} · ${n.local || "Drive Futuro"}`);
+  const pdf = new PdfDoc(`Nota de compra ${n.folio} · ${[v.marca, v.modelo].filter(Boolean).join(" ")} · ${n.local || getMarca().nombre}`);
   pdf.title(`Nota de compra ${n.folio}`, fechaLarga(String(n.fecha || "").slice(0, 10)));
   const ven = n.vendedor || {};
   pdf.sectionBar("Vendedor");
@@ -524,7 +533,7 @@ export function buildNotaCompraPdf(n, { fmt }) {
  */
 export function buildComprobanteConsignacionPdf(n, { fmt }) {
   const v = n.vehiculo || {};
-  const pdf = new PdfDoc(`Comprobante de consignación ${n.folio} · ${[v.marca, v.modelo].filter(Boolean).join(" ")} · ${n.local || "Drive Futuro"}`);
+  const pdf = new PdfDoc(`Comprobante de consignación ${n.folio} · ${[v.marca, v.modelo].filter(Boolean).join(" ")} · ${n.local || getMarca().nombre}`);
   pdf.title(`Comprobante de consignación ${n.folio}`, fechaLarga(String(n.fecha || "").slice(0, 10)));
   const d = n.dueno || {};
   pdf.sectionBar("Dueño del vehículo");
@@ -556,9 +565,10 @@ export function buildComprobanteConsignacionPdf(n, { fmt }) {
  * @param c  datos para contratoConsignacion (ver contrato-consignacion-core.js)
  */
 export function buildContratoConsignacionPdf(c, { fmt }) {
+  if (!c.empresa) c = { ...c, empresa: { nombre: getMarca().nombre } };
   const { partes, clausulas } = contratoConsignacion(c, fmt);
   const v = c.vehiculo || {};
-  const pdf = new PdfDoc(`Contrato de consignación · ${[v.marca, v.modelo].filter(Boolean).join(" ")} ${v.patente || ""} · ${(c.local && c.local.nombre) || "Drive Futuro"}`);
+  const pdf = new PdfDoc(`Contrato de consignación · ${[v.marca, v.modelo].filter(Boolean).join(" ")} ${v.patente || ""} · ${(c.local && c.local.nombre) || getMarca().nombre}`);
   pdf.title("Contrato de consignación de vehículo", fechaLarga(String(c.fecha || "").slice(0, 10)));
   pdf.paragraph("COMPARECENCIA", partes);
   pdf.sectionBar("Condiciones principales");
@@ -587,7 +597,7 @@ export function buildContratoConsignacionPdf(c, { fmt }) {
   const mitad = (CONTENT_W - 16) / 2;
   pdf.ensure(110);
   caja(MARGIN, mitad, "EL CONSIGNANTE (DUEÑO)", d.nombre, d.rut, true);
-  caja(MARGIN + mitad + 16, mitad, "EL CONSIGNATARIO (DRIVE FUTURO)", c.ejecutivo, "", false);
+  caja(MARGIN + mitad + 16, mitad, `EL CONSIGNATARIO (${(c.empresa?.nombre || getMarca().nombre).toUpperCase()})`, c.ejecutivo, "", false);
   pdf.y -= 112;
   pdf.ensure(110);
   caja(MARGIN, mitad, "TESTIGO 1", "", "", false);
@@ -604,7 +614,7 @@ export function buildContratoConsignacionPdf(c, { fmt }) {
  */
 export function buildNotaVentaPdf(n, { fmt }) {
   const v = n.vehiculo || {};
-  const pdf = new PdfDoc(`Nota de venta ${n.folio} · ${[v.marca, v.modelo].filter(Boolean).join(" ")} · ${n.local || "Drive Futuro"}`);
+  const pdf = new PdfDoc(`Nota de venta ${n.folio} · ${[v.marca, v.modelo].filter(Boolean).join(" ")} · ${n.local || getMarca().nombre}`);
   pdf.title(`Nota de venta ${n.folio}`, fechaLarga(String(n.fecha || "").slice(0, 10)));
   const cli = n.cliente || {};
   pdf.sectionBar("Cliente");
@@ -731,7 +741,7 @@ export function buildInformeMensualPdf(d, { fmt: fmtBase }) {
   const pdf = new PdfDoc(`${d.titulo}${d.empresa.razonSocial ? ` · ${d.empresa.razonSocial}` : ""}`);
   const pct = (v) => (v === null || v === undefined ? "" : `${v > 0 ? "+" : ""}${String(v).replace(".", ",")}% vs ${d.anterior}`);
   const ant = (v) => (v === null || v === undefined ? "" : `${d.anterior}: ${fmt(v)}`);
-  pdf.title(d.titulo, [d.empresa.rut ? `RUT ${d.empresa.rut}` : "", d.empresa.local ? `Local ${d.empresa.local}` : "", `Generado el ${fechaLarga(d.generado)}`].filter(Boolean).join(" · "), (d.empresa.razonSocial || "DRIVE FUTURO").toUpperCase());
+  pdf.title(d.titulo, [d.empresa.rut ? `RUT ${d.empresa.rut}` : "", d.empresa.local ? `Local ${d.empresa.local}` : "", `Generado el ${fechaLarga(d.generado)}`].filter(Boolean).join(" · "), (d.empresa.razonSocial || getMarca().nombre).toUpperCase());
 
   pdf.sectionBar("Cifras clave");
   for (const c of d.cifras) pdf.item(c.nombre, c.anterior === null ? "" : pct(c.variacion) || ant(c.anterior), fmt(c.monto));

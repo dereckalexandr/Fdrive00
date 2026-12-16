@@ -17,10 +17,11 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { planDe, sinCupo, moduloDeOp, mensajeSinModulo, mensajeFaltaConexion, planPorNombre, modulosDe, olvidarPlanes } from "./planes-core.js";
 import { empresasOp } from "./empresas.ts";
+import { validarLogo } from "./marca-core.js";
 import { conEmpresa, registrarEmpresaActual, EMPRESA_BASE, esEmpresaId } from "./empresa-core.js";
 import {
   ROLES, PERMISO_IDS, permisosDeRol, permisosEfectivos, limpiarExtra,
-  normalizarRut, validarRut, claveValida, claveProvisoria, validarUsuario, validarConfig, configCompleta, ROLES_ASIGNABLES, conVentasPorDefecto } from "./crm-core.js";
+  normalizarRut, validarRut, claveValida, claveProvisoria, validarUsuario, validarConfig, configCompleta, CONFIG_DEFECTO, ROLES_ASIGNABLES, conVentasPorDefecto } from "./crm-core.js";
 import { ventasOp } from "./ventas.ts";
 import { limiteDiario, limiteWeb } from "./patentes-core.js";
 import { publicOp } from "./publico.ts";
@@ -84,6 +85,18 @@ async function empresaActiva(id: string): Promise<boolean> {
   activas.set(id, { at: Date.now(), ok });
   return ok;
 }
+// Nombre y logo de la automotora de la sesión (pantallas y PDF). Las demás nunca heredan el nombre de la primera.
+async function marcaDeEmpresa() {
+  const [n, l] = await Promise.all([
+    sb.from("config_negocio").select("valor").eq("clave", "sitio_nombre").maybeSingle(),
+    sb.from("kv_store").select("value").eq("key", "empresa::logo").maybeSingle(),
+  ]);
+  if (n.error) throw n.error;
+  if (l.error) throw l.error;
+  const nombre = n.data?.valor || (sb.empresaId === EMPRESA_BASE ? CONFIG_DEFECTO.sitio_nombre : "");
+  return { nombre: String(nombre), logo: String(l.data?.value ?? "") };
+}
+
 const olvidarEmpresas = () => { activas.clear(); olvidarPlanes(); };
 
 // Empresa indicada en el ingreso de administrador: sin código, la primera. Inexistente o suspendida → null.
@@ -589,6 +602,16 @@ async function crmOp(s: Session, body: any): Promise<Response> {
     return json({ ok: true, permisos: permisosDeRol(rol, {}) });
   }
 
+  /* --- marca de la automotora --- */
+  if (op === "marca.logo_guardar") {
+    const r = validarLogo(body.logo);
+    if (!r.ok) return json({ error: "invalid_input" }, 400);
+    const g = await sb.from("kv_store").upsert({ key: "empresa::logo", value: r.value, shared: false, updated_at: new Date().toISOString() }, { onConflict: "key" });
+    if (g.error) return dbFail(g.error);
+    await audit(actor, "empresa.logo", "empresa", "logo", { quitado: !r.value });
+    return json({ ok: true });
+  }
+
   /* --- configuración del negocio --- */
   if (op === "config.get") {
     const { data, error } = await sb.from("config_negocio").select("clave, valor");
@@ -754,6 +777,9 @@ Deno.serve(async (req) => {
     }
 
     /* ----- autenticación ----- */
+    if (action === "marca") {
+      return sesion0 ? json(await marcaDeEmpresa()) : json({ error: "unauthorized" }, 401);
+    }
     if (action === "adminStatus") {
       const emp = await empresaDelIngreso(body.empresa);
       return json({ hasExtra: emp ? !!(await alcance.run(emp, () => adminAuthRecord())) : false });

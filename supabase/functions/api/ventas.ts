@@ -2954,8 +2954,10 @@ export async function ventasOp(ctx: Ctx, body: any): Promise<Response> {
       const fecha = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
       await evento(lead.id, "consignacion", `${userName} descargó el contrato de consignación (piso ${dinero(v.value.precio_piso)}, publicación ${dinero(v.value.precio_publicacion)}, ${v.value.plazo_dias} días)`);
       await audit(ctx.actor, "consignacion.contrato", "lead", lead.id, { piso: v.value.precio_piso, publicacion: v.value.precio_publicacion, plazo: v.value.plazo_dias });
+      const [datos, cfg] = await Promise.all([datosEmpresa(), configNegocio()]);
       return json({
         contrato: {
+          empresa: { nombre: datos.razon_social || cfg.sitio_nombre, rut: datos.rut },
           fecha, local: loc ? { nombre: loc.nombre, direccion: loc.direccion ?? "" } : { nombre: "", direccion: "" }, ejecutivo: eje ? eje.nombre : userName,
           dueno: { nombre: cl.nombre, rut: cl.rut, telefono: cl.telefono, email: cl.email, direccion: cl.direccion, comuna: cl.comuna, banco: cl.banco, tipo_cuenta: cl.tipo_cuenta, numero_cuenta: cl.numero_cuenta },
           vehiculo: lead.vehiculo_ofrecido || {}, precio_piso: v.value.precio_piso, precio_publicacion: v.value.precio_publicacion, plazo_dias: v.value.plazo_dias, notas: v.value.notas,

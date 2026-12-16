@@ -12,6 +12,7 @@
  * recargar la página hay que volver a ingresar.
  * ----------------------------------------------------------------
  */
+import { setMarca } from "./marca.js";
 import { conCache, limpiarTodo, anotarLectura, olvidarAprendido, esLecturaCacheable, estaLista } from "./cache-cliente.js";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -29,7 +30,7 @@ const CLAVE_SESION = "df-sesion";
 const guardarSesion = (datos) => { try { sessionStorage.setItem(CLAVE_SESION, JSON.stringify(datos)); } catch (e) { /* modo privado o sin almacenamiento: se pide ingresar de nuevo al recargar */ } };
 const leerSesion = () => { try { return JSON.parse(sessionStorage.getItem(CLAVE_SESION) || "null"); } catch (e) { return null; } };
 export function olvidarSesion() {
-  limpiarTodo(); olvidarAprendido();
+  limpiarTodo(); olvidarAprendido(); setMarca(null);
   try { sessionStorage.removeItem(CLAVE_SESION); sessionStorage.removeItem("df-pantalla"); Object.keys(sessionStorage).filter((k) => k.startsWith("df-tab-")).forEach((k) => sessionStorage.removeItem(k)); } catch (e) { /* nada que borrar */ }
 }
 
@@ -61,6 +62,16 @@ async function call(payload) {
     throw err;
   }
   return data;
+}
+
+/** Nombre y logo de la automotora de la sesión. Mientras no llegan, no se muestra ninguna marca. */
+function cargarMarca() {
+  setMarca({});
+  const token = sessionToken;
+  call({ action: "marca", token }).then((m) => { if (token === sessionToken) setMarca(m); }).catch((e) => {
+    // Servidor aún sin esta consulta (se desplegó antes la web): rige la marca de la primera empresa. Otro fallo: documentos sin nombre.
+    if (token === sessionToken && e && e.message === "unknown_action") setMarca(null);
+  });
 }
 
 async function kv(op, extra, retry = true) {
@@ -148,6 +159,7 @@ const ventasDirecto = async (op, params = {}) => {
 // Operaciones de autenticación. Las que fallan lanzan Error con `message`
 // = código del servidor (invalid_credentials, invalid_code, too_many_attempts…).
 const supabaseAuth = {
+  refrescarMarca() { cargarMarca(); },
   async adminStatus(empresa) {
     try { return (await call({ action: "adminStatus", ...(empresa ? { empresa } : {}) })).hasExtra; } catch (e) { return false; }
   },
@@ -156,6 +168,7 @@ const supabaseAuth = {
     limpiarTodo(); olvidarAprendido();
     sessionToken = token;
     guardarSesion({ tipo: "admin", token });
+    cargarMarca();
   },
   async adminSetup({ masterEmail, masterPassword, email, password }) {
     return (await call({ action: "adminSetup", masterEmail, masterPassword, email, password })).recoveryCode;
@@ -173,6 +186,7 @@ const supabaseAuth = {
     limpiarTodo(); olvidarAprendido();
     sessionToken = token;
     guardarSesion({ tipo: "user", token });
+    cargarMarca();
     return me;
   },
   /**
@@ -184,6 +198,7 @@ const supabaseAuth = {
     if (!g || !g.token || !g.tipo) return null;
     sessionToken = g.token;
     try {
+      cargarMarca();
       if (g.tipo === "user") {
         const { me } = await call({ action: "userMe", token: g.token });
         return { tipo: "user", me };
