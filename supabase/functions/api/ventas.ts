@@ -7,7 +7,7 @@
 //   - leads.asignar                       -> supervisor: ve, modifica y reasigna todo el local
 //   - cuenta maestra (admin)              -> todo; elige el local con `localId`
 // Cada persona está acotada a su local. Los cambios importantes quedan en la bitácora.
-import { sinCupo, planDe, PLANES } from "./planes-core.js";
+import { sinCupo, planDe, modulosDe } from "./planes-core.js";
 import { borrarArchivo } from "./archivos.ts";
 import { esClaveArchivo } from "./archivos-core.js";
 import { cargaDelEquipo } from "./alertas-leads-core.js";
@@ -593,7 +593,7 @@ export async function ventasOp(ctx: Ctx, body: any): Promise<Response> {
     return json({
       campanias,
       fuentes_lead: c.fuentes_lead, motivos_perdida: c.motivos_perdida, meta_mensual_unidades: c.meta_mensual_unidades,
-      financieras: FINANCIERAS, locales, etapas: ETAPAS, modulos: PLANES[await planDe(sb) as keyof typeof PLANES].modulos,
+      financieras: FINANCIERAS, locales, etapas: ETAPAS, modulos: modulosDe(await planDe(sb), sb.empresaId),
       dias_reserva: c.dias_reserva, vigencia_cotizacion_dias: c.vigencia_cotizacion_dias, condiciones_cotizacion: c.condiciones_cotizacion,
     });
   }

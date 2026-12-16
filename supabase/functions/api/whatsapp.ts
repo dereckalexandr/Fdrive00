@@ -8,7 +8,8 @@
 // Secretos (supabase secrets set ...): WA_TOKEN (token permanente de usuario del sistema), WA_PHONE_NUMBER_ID, WA_WABA_ID,
 // WA_APP_SECRET (firma de los avisos), WA_VERIFY_TOKEN (verificación del webhook). Opcional: WA_GRAPH_VERSION.
 import { guardarArchivo, leerArchivo } from "./archivos.ts";
-import { planDe, mensajeSinModulo, PLANES } from "./planes-core.js";
+import { planDe, mensajeSinModulo, modulosDe } from "./planes-core.js";
+import { esPlataforma } from "./empresa-core.js";
 import {
   telefonoWa, mismoTelefono, nombreDesdePerfil, estadoSiguiente, parsearWebhook, ventanaAbierta, venceVentana, validarTextoWa,
   resumenMensaje, plantillasUsables, armarPlantilla, validarArchivoWa, telefonoVisible, FUENTE_WHATSAPP, MAX_BYTES_MEDIA,
@@ -26,7 +27,7 @@ import { bienvenidaLead, registrarBaja, cargarConfigBienvenida, ultimoResultadoB
 import { validarConfigBienvenida, PLANTILLA_SUGERIDA, PLANTILLA_VENDER, VARIABLES_BIENVENIDA, VARIABLES_VENDER, CLAVE_BIENVENIDA, esPeticionDeBaja } from "./wa-bienvenida-core.js";
 
 const env = (k: string) => (globalThis as any).Deno.env.get(k) ?? "";
-export const waConfigurado = () => !!(env("WA_TOKEN") && env("WA_PHONE_NUMBER_ID"));
+export const waConfigurado = () => esPlataforma() && !!(env("WA_TOKEN") && env("WA_PHONE_NUMBER_ID"));
 const graphBase = () => `https://graph.facebook.com/${env("WA_GRAPH_VERSION") || "v24.0"}`;
 const enc = new TextEncoder();
 const SISTEMA = { tipo: "sistema", nombre: "WhatsApp" };
@@ -433,7 +434,7 @@ export async function whatsappOp(h: HerramientasWa, op: string, body: any): Prom
     if (!v.ok) return err(v.error!);
     // El asistente con IA es solo del plan Enterprise; el asistente de menú va con WhatsApp.
     const plan = await planDe(sb);
-    if (v.value.ia?.activa && !PLANES[plan as keyof typeof PLANES].modulos.includes("ia")) return json({ error: "plan_sin_modulo", detalle: mensajeSinModulo(plan, "ia") }, 403);
+    if (v.value.ia?.activa && !modulosDe(plan, sb.empresaId).includes("ia")) return json({ error: "plan_sin_modulo", detalle: mensajeSinModulo(plan, "ia") }, 403);
     const up = await sb.from("kv_store").upsert({ key: CLAVE_BOT, value: JSON.stringify(v.value), shared: false, updated_at: new Date().toISOString() }, { onConflict: "key" });
     if (up.error) return fallo(up.error);
     await h.audit(h.actor, "whatsapp.bot_config", "whatsapp", "bot", { activo: v.value.activo, empresa: v.value.empresa });

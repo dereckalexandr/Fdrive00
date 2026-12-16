@@ -148,11 +148,11 @@ const ventasDirecto = async (op, params = {}) => {
 // Operaciones de autenticación. Las que fallan lanzan Error con `message`
 // = código del servidor (invalid_credentials, invalid_code, too_many_attempts…).
 const supabaseAuth = {
-  async adminStatus() {
-    try { return (await call({ action: "adminStatus" })).hasExtra; } catch (e) { return false; }
+  async adminStatus(empresa) {
+    try { return (await call({ action: "adminStatus", ...(empresa ? { empresa } : {}) })).hasExtra; } catch (e) { return false; }
   },
-  async adminLogin(email, password) {
-    const { token } = await call({ action: "adminLogin", email, password });
+  async adminLogin(email, password, empresa) {
+    const { token } = await call({ action: "adminLogin", email, password, ...(empresa ? { empresa } : {}) });
     limpiarTodo(); olvidarAprendido();
     sessionToken = token;
     guardarSesion({ tipo: "admin", token });
@@ -160,11 +160,11 @@ const supabaseAuth = {
   async adminSetup({ masterEmail, masterPassword, email, password }) {
     return (await call({ action: "adminSetup", masterEmail, masterPassword, email, password })).recoveryCode;
   },
-  async adminRecoverCheck(code) {
-    await call({ action: "adminRecoverCheck", code });
+  async adminRecoverCheck(code, empresa) {
+    await call({ action: "adminRecoverCheck", code, ...(empresa ? { empresa } : {}) });
   },
-  async adminReset(code, newPassword) {
-    return (await call({ action: "adminReset", code, newPassword })).recoveryCode;
+  async adminReset(code, newPassword, empresa) {
+    return (await call({ action: "adminReset", code, newPassword, ...(empresa ? { empresa } : {}) })).recoveryCode;
   },
   // Personas del CRM: ingresan con RUT y clave. Devuelve sus datos y permisos.
   // No se guarda la clave para reingresar en silencio: si la sesión vence, se avisa.

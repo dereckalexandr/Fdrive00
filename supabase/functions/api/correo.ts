@@ -1,9 +1,10 @@
+import { esPlataforma } from "./empresa-core.js";
 // Envío de avisos por correo con Resend. Si no está configurado (RESEND_API_KEY), no hace nada: los avisos son un extra,
 // nunca deben frenar ni hacer fallar una operación del CRM.
 import { destinatariosValidos, limpiarAsunto, plantillaCorreo } from "./avisos-core.js";
 import { armarIcs, enlaceGoogleCalendar, enlacesOutlook, textoFechaVisita, aBase64Utf8, DURACION_VISITA_MIN } from "./calendario-core.js";
 
-export const correoActivo = () => !!Deno.env.get("RESEND_API_KEY");
+export const correoActivo = () => esPlataforma() && !!Deno.env.get("RESEND_API_KEY");
 
 type Adjunto = { filename: string; content: string; content_type?: string };
 type Aviso = {
@@ -19,7 +20,7 @@ type Aviso = {
 /** Envía un aviso a cada destinatario por separado (nadie ve las direcciones de los demás). Devuelve cuántos salieron. */
 export async function enviarAviso(a: Aviso, alFallar?: (motivo: string) => Promise<unknown>): Promise<number> {
   const fallo = async (m: string) => { console.error("aviso por correo:", m); try { if (alFallar) await alFallar(m.slice(0, 300)); } catch { /* el registro es un extra */ } };
-  const clave = Deno.env.get("RESEND_API_KEY");
+  const clave = esPlataforma() ? Deno.env.get("RESEND_API_KEY") : undefined;
   if (!clave) return 0;
   const para = destinatariosValidos(a.para);
   if (para.length === 0) return 0;

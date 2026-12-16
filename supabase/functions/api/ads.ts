@@ -1,3 +1,4 @@
+import { esPlataforma } from "./empresa-core.js";
 // Conexión de Marketing con Meta Ads y Google Ads (etapa «Medir»: solo lectura).
 //
 // El CRM lee de cada plataforma el gasto, alcance, impresiones, clics y resultados de las campañas que se vincularon con una
@@ -183,7 +184,7 @@ export async function gastoMensual(plataforma: string, desde: string, hasta: str
 }
 
 /* ---------------- Estado y lista ---------------- */
-export const configurado = (plataforma: string) => (plataforma === "meta" ? metaAdsConfigurado() : plataforma === "google" ? googleAdsConfigurado() : false);
+export const configurado = (plataforma: string) => !esPlataforma() ? false : (plataforma === "meta" ? metaAdsConfigurado() : plataforma === "google" ? googleAdsConfigurado() : false);
 
 /** ¿Conecta de verdad? Pide el nombre y la moneda de la cuenta (una llamada barata). Nunca lanza. */
 export async function estadoConexion(plataforma: string) {

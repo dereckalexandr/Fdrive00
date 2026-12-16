@@ -1,3 +1,4 @@
+import { esPlataforma } from "./empresa-core.js";
 // Visitas en el Google Calendar de la empresa (Google Calendar API): el CRM crea el evento con el cliente como invitado y
 // GOOGLE envía la invitación. Es una invitación nativa: Gmail, Outlook, Hotmail y Apple la reconocen como cita, y al
 // reprogramar o cancelar el evento se actualiza o se quita solo en el calendario del cliente.
@@ -8,7 +9,7 @@
 import { DURACION_VISITA_MIN } from "./calendario-core.js";
 
 const env = (k: string) => (globalThis as any).Deno.env.get(k) ?? "";
-export const googleConfigurado = () => !!(env("GOOGLE_CLIENT_ID") && env("GOOGLE_CLIENT_SECRET") && env("GOOGLE_REFRESH_TOKEN"));
+export const googleConfigurado = () => esPlataforma() && !!(env("GOOGLE_CLIENT_ID") && env("GOOGLE_CLIENT_SECRET") && env("GOOGLE_REFRESH_TOKEN"));
 const calendario = () => encodeURIComponent(env("GOOGLE_CALENDAR_ID") || "primary");
 const BASE = "https://www.googleapis.com/calendar/v3";
 

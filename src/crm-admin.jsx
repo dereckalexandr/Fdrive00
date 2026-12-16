@@ -6,6 +6,7 @@
  * registra cada cambio en la bitácora. Aquí solo se dibuja y se pide.
  * ----------------------------------------------------------------
  */
+import { EmpresasTab, usePerfilAdmin } from "./crm-empresas.jsx";
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from "react";
 // La gráfica pesa mucho: se carga recién cuando se abre el resumen.
 const GraficoActividad = lazy(() => import("./charts.jsx").then((m) => ({ default: m.GraficoActividad })));
@@ -1007,6 +1008,13 @@ export const PESTANAS_CRM = [
   ["crm-config", "Configuración"],
 ];
 
+/** Pestañas según quién entró: «Empresas» solo el superadministrador; «Estado» es de la plataforma. */
+export function usePestanasCrm() {
+  const perfil = usePerfilAdmin();
+  const base = PESTANAS_CRM.filter(([id]) => perfil.plataforma || id !== "crm-estado");
+  return perfil.super ? [...base, ["crm-empresas", "Empresas"]] : base;
+}
+
 export function AdminCrmPanel({ tab, renderEstimador, renderFichas }) {
   return (
     <>
@@ -1017,6 +1025,7 @@ export function AdminCrmPanel({ tab, renderEstimador, renderFichas }) {
       {tab === "crm-bitacora" && <BitacoraTab />}
       {tab === "crm-estado" && <EstadoTab />}
       {tab === "crm-config" && <ConfigTab />}
+      {tab === "crm-empresas" && <EmpresasTab />}
     </>
   );
 }

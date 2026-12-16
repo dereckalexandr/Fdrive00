@@ -1,6 +1,8 @@
 // Planes y límites (Fase 3 multiempresa). Límites aprobados por el usuario el 2026-12-16.
 // null = sin límite. Los cupos de almacenamiento son bajos mientras Supabase esté en el plan Gratis (1 GB de archivos en total).
 
+import { EMPRESA_BASE } from "./empresa-core.js";
+
 const MB = 1024 * 1024;
 
 export const PLANES = {
@@ -15,6 +17,14 @@ const RECURSOS = {
   usuarios: { tabla: "usuarios", uno: "usuario activo", varios: "usuarios activos" },
   vehiculos: { tabla: "vehiculos", uno: "vehículo en inventario", varios: "vehículos en inventario" },
 };
+
+const CON_CREDENCIALES_PROPIAS = ["whatsapp", "ia", "ads", "portales"];
+/** Módulos disponibles: los del plan, menos los que necesitan credenciales propias en una empresa que aún no puede conectarlas. */
+export function modulosDe(plan, empresaId) {
+  const m = planPorNombre(plan).modulos;
+  return !empresaId || empresaId === EMPRESA_BASE ? m : m.filter((x) => !CON_CREDENCIALES_PROPIAS.includes(x));
+}
+export const mensajeFaltaConexion = (modulo) => `Todavía no se puede conectar ${NOMBRES_MODULO[modulo] || modulo} para tu empresa. Estará disponible pronto.`;
 
 export const planPorNombre = (p) => PLANES[p] || PLANES.gratuito;
 

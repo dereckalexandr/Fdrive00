@@ -15,8 +15,9 @@
 //   ADMIN_PASSWORD_HASH   hash PBKDF2 de la clave maestra (scripts/set-admin-password.mjs)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { planDe, sinCupo, moduloDeOp, mensajeSinModulo, PLANES } from "./planes-core.js";
-import { conEmpresa, EMPRESA_BASE, esEmpresaId } from "./empresa-core.js";
+import { planDe, sinCupo, moduloDeOp, mensajeSinModulo, mensajeFaltaConexion, planPorNombre, modulosDe, olvidarPlanes } from "./planes-core.js";
+import { empresasOp } from "./empresas.ts";
+import { conEmpresa, registrarEmpresaActual, EMPRESA_BASE, esEmpresaId } from "./empresa-core.js";
 import {
   ROLES, PERMISO_IDS, permisosDeRol, permisosEfectivos, limpiarExtra,
   normalizarRut, validarRut, claveValida, claveProvisoria, validarUsuario, validarConfig, configCompleta, ROLES_ASIGNABLES, conVentasPorDefecto } from "./crm-core.js";
@@ -52,6 +53,7 @@ const sbDe = (empresaId: string) => {
   return c;
 };
 const empresaActual = () => alcance.getStore() ?? EMPRESA_BASE;
+registrarEmpresaActual(empresaActual);
 const sb: any = {
   get empresaId() { return empresaActual(); },
   base: sbBase,
@@ -68,6 +70,27 @@ async function empresaPorCodigo(codigo: string): Promise<string | null> {
   const { data, error } = await sbBase.from("empresas").select("id, estado").eq("codigo", codigo).maybeSingle();
   if (error) throw error;
   return data && data.estado !== "suspendida" ? (data.id as string) : null;
+}
+
+// Una empresa suspendida pierde el acceso también con sesiones ya abiertas (se revisa a lo más cada 30 s).
+const activas = new Map<string, { at: number; ok: boolean }>();
+async function empresaActiva(id: string): Promise<boolean> {
+  if (id === EMPRESA_BASE) return true;
+  const hit = activas.get(id);
+  if (hit && Date.now() - hit.at < 30_000) return hit.ok;
+  const { data, error } = await sb.from("empresas").select("estado").eq("id", id).maybeSingle();
+  if (error) throw error;
+  const ok = !!data && data.estado !== "suspendida";
+  activas.set(id, { at: Date.now(), ok });
+  return ok;
+}
+const olvidarEmpresas = () => { activas.clear(); olvidarPlanes(); };
+
+// Empresa indicada en el ingreso de administrador: sin código, la primera. Inexistente o suspendida → null.
+async function empresaDelIngreso(valor: unknown): Promise<string | null> {
+  const codigo = typeof valor === "string" && valor.trim() ? valor.trim().toLowerCase().slice(0, 40) : CODIGO_BASE;
+  if (codigo === CODIGO_BASE) return EMPRESA_BASE;
+  return /^[a-z0-9][a-z0-9_-]{1,39}$/.test(codigo) ? await empresaPorCodigo(codigo) : null;
 }
 const SESSION_SECRET = Deno.env.get("SESSION_SECRET") ?? "";
 const ADMIN_EMAIL = (Deno.env.get("ADMIN_EMAIL") ?? "").trim().toLowerCase();
@@ -337,6 +360,26 @@ async function crmOp(s: Session, body: any): Promise<Response> {
     if (e?.code === "23505") return json({ error: "duplicado" }, 409);
     throw e;
   };
+
+  /* --- superadministrador (solo la cuenta maestra de la primera empresa) --- */
+  const superadmin = s.id === "master" && sb.empresaId === EMPRESA_BASE;
+  if (op === "empresas.puedo") return json({ super: superadmin, plataforma: sb.empresaId === EMPRESA_BASE });
+  if (op.startsWith("empresas.")) {
+    if (!superadmin) return json({ error: "forbidden" }, 403);
+    return await empresasOp({
+      sb, json, base: EMPRESA_BASE, olvidar: olvidarEmpresas,
+      // Un id vacío o mal formado NUNCA debe caer en la primera empresa: se corta.
+      enEmpresa: (id, fn) => { if (!esEmpresaId(id)) throw new Error("empresa inválida"); return alcance.run(id, async () => await fn()); },
+      audit: (accion, id, detalle) => audit(actor, accion, "empresa", id, detalle),
+      guardarAdmin: async (email, clave) => {
+        const code = genRecoveryCode();
+        await dbSet("admin_auth", JSON.stringify({ email, passwordHash: await hashSecret(clave), recoveryHash: await hashSecret(code), updatedAt: new Date().toISOString() }));
+        return code;
+      },
+    }, op, body);
+  }
+  // Estado del sistema y traslado de archivos son de la plataforma, no de una automotora.
+  if (sb.empresaId !== EMPRESA_BASE && (op.startsWith("sistema.") || op.startsWith("archivos."))) return json({ error: "forbidden" }, 403);
 
   /* --- archivos pesados: de la base a Supabase Storage --- */
   if (op === "archivos.estado") {
@@ -686,6 +729,7 @@ Deno.serve(async (req) => {
   const sesion0 = typeof body?.token === "string" ? await readSession(body.token) : null;
   return await alcance.run(sesion0?.emp ?? EMPRESA_BASE, async () => {
   try {
+    if (sesion0 && !(await empresaActiva(sesion0.emp!))) return json({ error: "unauthorized" }, 401);
     // Sitio web público: catálogo y solicitudes de los visitantes (no requiere sesión; se valida y limita adentro).
     if (action === "public") {
       return await publicOp({ sb, json, audit, isMissingTable, rolePermOverrides, ip }, body);
@@ -711,18 +755,21 @@ Deno.serve(async (req) => {
 
     /* ----- autenticación ----- */
     if (action === "adminStatus") {
-      return json({ hasExtra: !!(await adminAuthRecord()) });
+      const emp = await empresaDelIngreso(body.empresa);
+      return json({ hasExtra: emp ? !!(await alcance.run(emp, () => adminAuthRecord())) : false });
     }
 
     if (action === "adminLogin") {
       if (blocked(ip, "admin")) return json({ error: "too_many_attempts" }, 429);
       const { email, password } = body;
-      if (await masterOk(email, password)) return json({ token: await signSession("admin", "master", ADMIN_TTL_S) });
-      const rec = await adminAuthRecord();
+      const emp = await empresaDelIngreso(body.empresa);
+      // La clave maestra solo abre la primera empresa; cada otra tiene su propio administrador.
+      if (emp === EMPRESA_BASE && await masterOk(email, password)) return json({ token: await signSession("admin", "master", ADMIN_TTL_S) });
+      const rec = emp ? await alcance.run(emp, () => adminAuthRecord()) : null;
       if (rec && typeof email === "string" && typeof password === "string") {
         const emailOk = email.trim().toLowerCase() === String(rec.email ?? "").toLowerCase();
         const pwOk = await verifySecret(password, rec.passwordHash);
-        if (emailOk && pwOk) return json({ token: await signSession("admin", "extra", ADMIN_TTL_S) });
+        if (emailOk && pwOk) return json({ token: await signSession("admin", "extra", ADMIN_TTL_S, emp!) });
       }
       await fail(ip, "admin");
       return json({ error: "invalid_credentials" }, 401);
@@ -749,7 +796,8 @@ Deno.serve(async (req) => {
 
     if (action === "adminRecoverCheck" || action === "adminReset") {
       if (blocked(ip, "recover")) return json({ error: "too_many_attempts" }, 429);
-      const rec = await adminAuthRecord();
+      const emp = await empresaDelIngreso(body.empresa);
+      const rec = emp ? await alcance.run(emp, () => adminAuthRecord()) : null;
       const code = String(body.code ?? "").trim().toUpperCase();
       if (!rec || !code || !(await verifySecret(code, rec.recoveryHash))) {
         await fail(ip, "recover");
@@ -758,12 +806,8 @@ Deno.serve(async (req) => {
       if (action === "adminRecoverCheck") return json({ ok: true });
       if (!validAdminPassword(body.newPassword)) return json({ error: "invalid_input" }, 400);
       const next = genRecoveryCode();
-      await dbSet("admin_auth", JSON.stringify({
-        email: rec.email,
-        passwordHash: await hashSecret(body.newPassword),
-        recoveryHash: await hashSecret(next),
-        updatedAt: new Date().toISOString(),
-      }));
+      const nuevo = JSON.stringify({ email: rec.email, passwordHash: await hashSecret(body.newPassword), recoveryHash: await hashSecret(next), updatedAt: new Date().toISOString() });
+      await alcance.run(emp!, () => dbSet("admin_auth", nuevo));
       return json({ recoveryCode: next });
     }
 
@@ -849,7 +893,9 @@ Deno.serve(async (req) => {
         const modulo = moduloDeOp(body.op);
         if (modulo) {
           const plan = await planDe(sb);
-          if (!(PLANES as any)[plan].modulos.includes(modulo)) return json({ error: "plan_sin_modulo", detalle: mensajeSinModulo(plan, modulo) }, 403);
+          if (!modulosDe(plan, sb.empresaId).includes(modulo)) {
+            return json({ error: "plan_sin_modulo", detalle: planPorNombre(plan).modulos.includes(modulo) ? mensajeFaltaConexion(modulo) : mensajeSinModulo(plan, modulo) }, 403);
+          }
         }
         return await ventasOp({ sb, json, audit, isMissingTable, rolePermOverrides, dropLive: dropLiveCache, esAdmin: s.role === "admin", actor, user }, body);
       } catch (e) {

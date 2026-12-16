@@ -14,6 +14,12 @@ export const TABLAS_GLOBALES = new Set(["empresas", "patentes_consultadas"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const esEmpresaId = (v) => typeof v === "string" && UUID.test(v);
 
+// Las integraciones con credenciales de la plataforma (correo, Google Calendar, WhatsApp, Meta/Google Ads) son de la primera empresa.
+// Hasta que cada una tenga las suyas (Fase 4), para las demás se tratan como «no configuradas»: así ninguna envía con la identidad de otra.
+let empresaActual = () => EMPRESA_BASE;
+export const registrarEmpresaActual = (fn) => { empresaActual = fn; };
+export const esPlataforma = () => empresaActual() === EMPRESA_BASE;
+
 function conEmpresaEnFilas(filas, empresaId) {
   if (Array.isArray(filas)) return filas.map((f) => ({ ...f, empresa_id: empresaId }));
   return { ...filas, empresa_id: empresaId };

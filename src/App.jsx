@@ -5,7 +5,7 @@ import { CHECKLIST_SECTIONS, TASACION_SECTIONS, getTasacionSectionItems, ESTADOS
 import { saveDraft, loadDraft, clearDraft, isMeaningful } from "./drafts.js";
 import { computeTasacionTotals, computeValorFinal } from "./tasacion-totals.js";
 import TasacionCompra from "./estimador-compra.jsx";
-import { AdminCrmPanel, PESTANAS_CRM } from "./crm-admin.jsx";
+import { AdminCrmPanel, PESTANAS_CRM, usePestanasCrm } from "./crm-admin.jsx";
 import { ModuloVentas } from "./crm-ventas.jsx";
 import { InputDinero } from "./campo-dinero.jsx";
 import { ModuloTasaciones } from "./crm-tasaciones.jsx";
@@ -1397,10 +1397,13 @@ function AdminAuthGate({ onSuccess, onExit }) {
 
   // recover
   const [recoveryInput, setRecoveryInput] = useState("");
+  // Código de la automotora (vacío = la primera). El mismo que se recuerda en el ingreso con RUT.
+  const [codigoEmpresa, setCodigoEmpresa] = useState(() => { try { return localStorage.getItem("pista.empresa") || ""; } catch { return ""; } });
+  const empresa = codigoEmpresa.trim().toLowerCase();
 
   useEffect(() => {
     (async () => {
-      setConfig(await window.auth.adminStatus());
+      setConfig(await window.auth.adminStatus(empresa));
       setMode("login");
     })();
   }, []);
@@ -1423,7 +1426,8 @@ function AdminAuthGate({ onSuccess, onExit }) {
   const handleLogin = async () => {
     setError("");
     try {
-      await window.auth.adminLogin(loginEmail.trim(), loginPw);
+      await window.auth.adminLogin(loginEmail.trim(), loginPw, empresa);
+      try { empresa ? localStorage.setItem("pista.empresa", empresa) : localStorage.removeItem("pista.empresa"); } catch { /* sin almacenamiento local */ }
       setLoginPw("");
       onSuccess();
     } catch (e) {
@@ -1434,7 +1438,7 @@ function AdminAuthGate({ onSuccess, onExit }) {
   const handleRecoverCheck = async () => {
     setError("");
     try {
-      await window.auth.adminRecoverCheck(recoveryInput.trim());
+      await window.auth.adminRecoverCheck(recoveryInput.trim(), empresa);
       setMode("reset");
     } catch (e) {
       setError(authErrorMessage(e, "Código de recuperación incorrecto."));
@@ -1446,7 +1450,7 @@ function AdminAuthGate({ onSuccess, onExit }) {
     if (!isValidAdminPassword(pw1)) { setError("La clave debe tener al menos 8 caracteres, con letras y números."); return; }
     if (pw1 !== pw2) { setError("Las claves no coinciden."); return; }
     try {
-      const code = await window.auth.adminReset(recoveryInput.trim(), pw1);
+      const code = await window.auth.adminReset(recoveryInput.trim(), pw1, empresa);
       setNewRecoveryCode(code);
       setMode("show-code");
     } catch (e) {
@@ -1514,6 +1518,11 @@ function AdminAuthGate({ onSuccess, onExit }) {
         {mode === "login" && (
           <>
             <div>
+              <label className="text-xs text-stone-500 block mb-1">Código de empresa (opcional)</label>
+              <input type="text" value={codigoEmpresa} onChange={(e) => setCodigoEmpresa(e.target.value)} placeholder="drivefuturo" autoCapitalize="none"
+                className="w-full border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div>
               <label className="text-xs text-stone-500 block mb-1">Correo</label>
               <input type="email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} placeholder="tu@correo.com"
                 className="w-full border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" autoFocus />
@@ -1527,12 +1536,12 @@ function AdminAuthGate({ onSuccess, onExit }) {
             {error && <p className="text-xs text-rose-600">{error}</p>}
             <button type="button" onClick={handleLogin} className="bg-stone-900 text-white px-4 py-2 text-sm font-medium hover:bg-stone-800">Entrar</button>
             <div className="flex items-center justify-between">
-              {config && (
+              {(config || !!empresa) && (
                 <button type="button" onClick={() => { setError(""); setMode("recover"); }} className="text-xs text-stone-500 hover:underline">¿Olvidaste tu clave?</button>
               )}
-              <button type="button" onClick={() => { setError(""); setEmail(""); setPw1(""); setPw2(""); setMode("setup"); }} className="text-xs text-stone-500 hover:underline">
+              {(!empresa || empresa === "drivefuturo") && <button type="button" onClick={() => { setError(""); setEmail(""); setPw1(""); setPw2(""); setMode("setup"); }} className="text-xs text-stone-500 hover:underline">
                 {config ? "Cambiar clave adicional" : "Crear una clave adicional"}
-              </button>
+              </button>}
             </div>
           </>
         )}
@@ -1606,7 +1615,8 @@ function AdminAuthGate({ onSuccess, onExit }) {
    Nada se guarda: el cálculo vive solo en pantalla.
 ========================================================= */
 function AdminDashboard({ onExit }) {
-  const [tab, setTab] = useGuardado("admin", "crm-reportes", PESTANAS_CRM.map(([id]) => id));
+  const [tab, setTab] = useGuardado("admin", "crm-reportes", [...PESTANAS_CRM.map(([id]) => id), "crm-empresas"]);
+  const pestanas = usePestanasCrm();
   return (
     <div className="min-h-screen bg-stone-100 pb-16">
       <div className="bg-stone-900 text-stone-100">
@@ -1618,7 +1628,7 @@ function AdminDashboard({ onExit }) {
           <button onClick={onExit} className="self-start md:self-auto border border-stone-700 px-3 py-1.5 text-sm text-stone-300 hover:bg-stone-800">Salir</button>
         </div>
         <div className="pestanas-scroll marco-crm py-2 flex gap-1 border-t border-white/10 overflow-x-auto whitespace-nowrap">
-          {PESTANAS_CRM.map(([id, texto]) => (
+          {pestanas.map(([id, texto]) => (
             <button key={id} onClick={() => setTab(id)} className={`px-3.5 py-2 text-sm rounded-lg shrink-0 ${tab === id ? "bg-white/15 text-amber-300 font-medium" : "text-stone-300 hover:text-white hover:bg-white/10"}`}>{texto}</button>
           ))}
         </div>
