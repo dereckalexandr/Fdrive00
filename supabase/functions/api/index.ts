@@ -15,6 +15,7 @@
 //   ADMIN_PASSWORD_HASH   hash PBKDF2 de la clave maestra (scripts/set-admin-password.mjs)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { planDe, sinCupo, moduloDeOp, mensajeSinModulo, PLANES } from "./planes-core.js";
 import { conEmpresa, EMPRESA_BASE, esEmpresaId } from "./empresa-core.js";
 import {
   ROLES, PERMISO_IDS, permisosDeRol, permisosEfectivos, limpiarExtra,
@@ -361,6 +362,8 @@ async function crmOp(s: Session, body: any): Promise<Response> {
     const direccion = String(body.direccion ?? "").trim().slice(0, 160) || null;
     if (nombre.length < 2 || nombre.length > 60) return json({ error: "nombre_invalido" }, 400);
     if (op === "locales.create") {
+      const lleno = await sinCupo(sb, "locales");
+      if (lleno) return json({ error: "limite_plan", detalle: lleno }, 409);
       const { data, error } = await sb.from("locales").insert({ nombre, direccion }).select().single();
       if (error) return dbFail(error);
       await audit(actor, "local.crear", "local", data.id, { nombre });
@@ -368,6 +371,12 @@ async function crmOp(s: Session, body: any): Promise<Response> {
     }
     const patch: Record<string, unknown> = { nombre, direccion };
     if (typeof body.activo === "boolean") patch.activo = body.activo;
+    if (body.activo === true) {
+      // Reactivar un local también ocupa un cupo.
+      const { data: actual } = await sb.from("locales").select("activo").eq("id", String(body.id)).maybeSingle();
+      const lleno = actual && actual.activo === false ? await sinCupo(sb, "locales") : null;
+      if (lleno) return json({ error: "limite_plan", detalle: lleno }, 409);
+    }
     const { data, error } = await sb.from("locales").update(patch).eq("id", String(body.id)).select().single();
     if (error) return dbFail(error);
     await audit(actor, "local.editar", "local", data.id, patch);
@@ -387,6 +396,8 @@ async function crmOp(s: Session, body: any): Promise<Response> {
       const { data: loc } = await sb.from("locales").select("id").eq("id", v.value.localId).maybeSingle();
       if (!loc) return json({ error: "local_invalido" }, 400);
     }
+    const lleno = await sinCupo(sb, "usuarios");
+    if (lleno) return json({ error: "limite_plan", detalle: lleno }, 409);
     let clave = String(body.clave ?? "");
     const generada = !clave;
     if (generada) clave = claveProvisoria(crypto.getRandomValues(new Uint8Array(10)));
@@ -431,6 +442,11 @@ async function crmOp(s: Session, body: any): Promise<Response> {
   }
   if (op === "usuarios.setActivo") {
     const activo = body.activo === true;
+    if (activo) {
+      const { data: actual } = await sb.from("usuarios").select("activo").eq("id", String(body.id ?? "")).maybeSingle();
+      const lleno = actual && actual.activo === false ? await sinCupo(sb, "usuarios") : null;
+      if (lleno) return json({ error: "limite_plan", detalle: lleno }, 409);
+    }
     const { data, error } = await sb.from("usuarios").update({ activo, actualizado_en: new Date().toISOString() }).eq("id", String(body.id ?? "")).select().single();
     if (error) return dbFail(error);
     dropLiveCache();
@@ -829,6 +845,12 @@ Deno.serve(async (req) => {
       }
       const actor: Actor = s.role === "admin" ? adminActor(s) : { tipo: "usuario", id: s.id, nombre: user!.nombre };
       try {
+        // Módulos según el plan de la empresa: se corta aquí, antes de cualquier operación.
+        const modulo = moduloDeOp(body.op);
+        if (modulo) {
+          const plan = await planDe(sb);
+          if (!(PLANES as any)[plan].modulos.includes(modulo)) return json({ error: "plan_sin_modulo", detalle: mensajeSinModulo(plan, modulo) }, 403);
+        }
         return await ventasOp({ sb, json, audit, isMissingTable, rolePermOverrides, dropLive: dropLiveCache, esAdmin: s.role === "admin", actor, user }, body);
       } catch (e) {
         // Quien llega aquí ya inició sesión: se le muestra el motivo técnico para poder corregirlo (nunca claves ni datos).
@@ -871,7 +893,11 @@ Deno.serve(async (req) => {
       }
       if (op === "set") {
         if (typeof body.value !== "string") return json({ error: "invalid_input" }, 400);
-        await dbSet(key, body.value);
+        try { await dbSet(key, body.value); }
+        catch (e) {
+          if ((e as any)?.name === "LimitePlan") return json({ error: "limite_plan", detalle: (e as Error).message }, 409);
+          throw e;
+        }
         return json({ ok: true });
       }
       if (op === "delete") {

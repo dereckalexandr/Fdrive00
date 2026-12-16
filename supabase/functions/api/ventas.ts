@@ -7,6 +7,7 @@
 //   - leads.asignar                       -> supervisor: ve, modifica y reasigna todo el local
 //   - cuenta maestra (admin)              -> todo; elige el local con `localId`
 // Cada persona está acotada a su local. Los cambios importantes quedan en la bitácora.
+import { sinCupo, planDe, PLANES } from "./planes-core.js";
 import { borrarArchivo } from "./archivos.ts";
 import { esClaveArchivo } from "./archivos-core.js";
 import { cargaDelEquipo } from "./alertas-leads-core.js";
@@ -455,6 +456,7 @@ export async function ventasOp(ctx: Ctx, body: any): Promise<Response> {
     const vv = vehiculoDeCompra(c, tas);
     const dup = await sb.from("vehiculos").select("id").eq("patente", vv.patente).eq("activo", true);
     if ((dup.data ?? []).length > 0) return { ok: false, error: "patente_duplicada" };
+    if (await sinCupo(sb, "vehiculos")) return { ok: false, error: "limite_vehiculos" };
     const vi = await sb.from("vehiculos").insert({ ...vv, local_id: c.local_id, notas: `Comprado: ${folioCompra(c.numero)}` }).select().single();
     if (vi.error) { if (vi.error.code === "23505") return { ok: false, error: "patente_duplicada" }; throw vi.error; }
     const ahora = new Date().toISOString();
@@ -474,6 +476,7 @@ export async function ventasOp(ctx: Ctx, body: any): Promise<Response> {
   async function activarConsignacion(c: any): Promise<{ ok: boolean; error?: string; consignacion?: any }> {
     const dup = await sb.from("vehiculos").select("id").eq("patente", c.patente).eq("activo", true);
     if ((dup.data ?? []).length > 0) return { ok: false, error: "patente_duplicada" };
+    if (await sinCupo(sb, "vehiculos")) return { ok: false, error: "limite_vehiculos" };
     const vi = await sb.from("vehiculos").insert({ ...vehiculoDeConsignacion(c), local_id: c.local_id, notas: `Consignado: ${folioConsignacion(c.numero)}` }).select().single();
     if (vi.error) { if (vi.error.code === "23505") return { ok: false, error: "patente_duplicada" }; throw vi.error; }
     const ahora = new Date().toISOString();
@@ -590,7 +593,7 @@ export async function ventasOp(ctx: Ctx, body: any): Promise<Response> {
     return json({
       campanias,
       fuentes_lead: c.fuentes_lead, motivos_perdida: c.motivos_perdida, meta_mensual_unidades: c.meta_mensual_unidades,
-      financieras: FINANCIERAS, locales, etapas: ETAPAS,
+      financieras: FINANCIERAS, locales, etapas: ETAPAS, modulos: PLANES[await planDe(sb) as keyof typeof PLANES].modulos,
       dias_reserva: c.dias_reserva, vigencia_cotizacion_dias: c.vigencia_cotizacion_dias, condiciones_cotizacion: c.condiciones_cotizacion,
     });
   }
@@ -651,6 +654,8 @@ export async function ventasOp(ctx: Ctx, body: any): Promise<Response> {
       if (!id) {
         const local = await localParaCrear();
         if (!local) return err("sin_local");
+        const lleno = await sinCupo(sb, "vehiculos");
+        if (lleno) return json({ error: "limite_plan", detalle: lleno }, 409);
         const { data, error } = await sb.from("vehiculos").insert({ ...v.value, local_id: local, creado_por: ctx.esAdmin ? null : userId }).select().single();
         if (error) return error.code === "23505" ? err("patente_duplicada", 409) : fallo(error);
         await sincronizarLlave(data.id);

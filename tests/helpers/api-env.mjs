@@ -172,7 +172,10 @@ export function crearBaseFalsa() {
       };
     },
   };
-  return { tablas, consultas, objetos, fallos, cliente: { from: builder, storage } };
+  // Función SQL «bytes_de_carpeta»: suma los objetos del Storage falso de esa carpeta.
+  const rpc = async (nombre, { p_carpeta } = {}) => (nombre !== "bytes_de_carpeta" ? { data: null, error: { message: "no existe" } }
+    : { data: [...objetos].filter(([k]) => k.startsWith("archivos/" + p_carpeta + "/")).reduce((t, [, o]) => t + o.bytes.length, 0), error: null });
+  return { tablas, consultas, objetos, fallos, cliente: { from: builder, storage, rpc } };
 }
 
 /* ---------- carga de la función real ---------- */
@@ -268,7 +271,7 @@ export const iniciarFuncion = async () => {
   };
   const core = pathToFileURL(resolve("supabase/functions/api/crm-core.js")).href;
   let src = readFileSync("supabase/functions/api/index.ts", "utf8");
-  src = src.replace("npm:@supabase/supabase-js@2", pathToFileURL(fake).href).replace("./crm-core.js", core).replace("./ventas.ts", pathToFileURL(resolve("supabase/functions/api/ventas.ts")).href).replace("./publico.ts", pathToFileURL(resolve("supabase/functions/api/publico.ts")).href).replace("./alertas.ts", pathToFileURL(resolve("supabase/functions/api/alertas.ts")).href).replace("./patentes-core.js", pathToFileURL(resolve("supabase/functions/api/patentes-core.js")).href).replace("./whatsapp.ts", pathToFileURL(resolve("supabase/functions/api/whatsapp.ts")).href).replace("./ads.ts", pathToFileURL(resolve("supabase/functions/api/ads.ts")).href).replace("./leads-ads.ts", pathToFileURL(resolve("supabase/functions/api/leads-ads.ts")).href).replace("./catalogo.ts", pathToFileURL(resolve("supabase/functions/api/catalogo.ts")).href).replace("./archivos.ts", pathToFileURL(resolve("supabase/functions/api/archivos.ts")).href).replace("./archivos-core.js", pathToFileURL(resolve("supabase/functions/api/archivos-core.js")).href).replace("./empresa-core.js", pathToFileURL(resolve("supabase/functions/api/empresa-core.js")).href).replace("./claude.ts", pathToFileURL(fakeClaude).href);
+  src = src.replace("npm:@supabase/supabase-js@2", pathToFileURL(fake).href).replace("./crm-core.js", core).replace("./ventas.ts", pathToFileURL(resolve("supabase/functions/api/ventas.ts")).href).replace("./publico.ts", pathToFileURL(resolve("supabase/functions/api/publico.ts")).href).replace("./alertas.ts", pathToFileURL(resolve("supabase/functions/api/alertas.ts")).href).replace("./patentes-core.js", pathToFileURL(resolve("supabase/functions/api/patentes-core.js")).href).replace("./whatsapp.ts", pathToFileURL(resolve("supabase/functions/api/whatsapp.ts")).href).replace("./ads.ts", pathToFileURL(resolve("supabase/functions/api/ads.ts")).href).replace("./leads-ads.ts", pathToFileURL(resolve("supabase/functions/api/leads-ads.ts")).href).replace("./catalogo.ts", pathToFileURL(resolve("supabase/functions/api/catalogo.ts")).href).replace("./archivos.ts", pathToFileURL(resolve("supabase/functions/api/archivos.ts")).href).replace("./archivos-core.js", pathToFileURL(resolve("supabase/functions/api/archivos-core.js")).href).replace("./planes-core.js", pathToFileURL(resolve("supabase/functions/api/planes-core.js")).href).replace("./empresa-core.js", pathToFileURL(resolve("supabase/functions/api/empresa-core.js")).href).replace("./claude.ts", pathToFileURL(fakeClaude).href);
   const archivo = join(dir, "index.mts");
   writeFileSync(archivo, src);
   globalThis.__baseFalsa = db;

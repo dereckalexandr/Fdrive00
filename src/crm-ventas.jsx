@@ -937,8 +937,12 @@ export function ModuloVentas({ permisos = [], esAdmin = false, renderEstimador, 
     ? Promise.all([api("cotizaciones.pendientes").then((r) => r.pendientes.length).catch(() => 0), api("cierres.list", { estado: "pendiente" }).then((r) => r.cierres.length).catch(() => 0), api("reservas.por_validar", {}).then((r) => r.reservas.length).catch(() => 0)]).then(([a, b, c]) => a + b + c)
     : Promise.resolve(0)), [api, version, puedeAprobar]);
   // Mensajes de WhatsApp sin leer (insignia en la pestaña y aviso en «Hoy»): se revisa cada 30 segundos.
-  const waNoLeidos = useCarga(() => (usaLeads ? api("wa.resumen", {}).then((r) => r.noLeidos || 0).catch(() => 0) : Promise.resolve(0)), [api, version, usaLeads]);
-  useCadaTanto(waNoLeidos.recargar, 30000, usaLeads);
+  // Módulos del plan de la empresa (los entrega «catalogos»); mientras no llegan, no se oculta nada.
+  const modulos = cat.datos && cat.datos.modulos;
+  const conModulo = (m) => !modulos || modulos.includes(m);
+  const hayWa = !!cat.datos && conModulo("whatsapp");
+  const waNoLeidos = useCarga(() => (usaLeads && hayWa ? api("wa.resumen", {}).then((r) => r.noLeidos || 0).catch(() => 0) : Promise.resolve(0)), [api, version, usaLeads, hayWa]);
+  useCadaTanto(waNoLeidos.recargar, 30000, usaLeads && hayWa);
 
   if (cat.cargando && !cat.datos) return <Cargando />;
   if (cat.error && !cat.datos) return <Aviso>{cat.error}</Aviso>;
@@ -964,6 +968,10 @@ export function ModuloVentas({ permisos = [], esAdmin = false, renderEstimador, 
   if (puedeAprobar) opciones.push(["finanzas", "Finanzas"], ["wa-ajustes", "Ajustes de WhatsApp"]);
   opciones.push(["inventario", "Inventario"]);
   if (usaLeads) opciones.push(["clientes", "Clientes"]);
+
+  // Lo que el plan no incluye no aparece.
+  const fuera = { whatsapp: "whatsapp", "wa-ajustes": "whatsapp", marketing: "marketing" };
+  for (let i = opciones.length - 1; i >= 0; i--) if (fuera[opciones[i][0]] && !conModulo(fuera[opciones[i][0]])) opciones.splice(i, 1);
 
   // Si la pestaña recordada ya no está disponible para esta persona, se usa la primera.
   const tabVigente = opciones.some((o) => o[0] === tab) ? tab : (opciones[0] || [])[0];

@@ -3,6 +3,11 @@
 import {
   BUCKET_ARCHIVOS, MARCADOR, PREFIJOS_ARCHIVO, MAX_BYTES_ARCHIVO, esClaveArchivo, esMarcador, rutaDeMarcador, marcadorDe, rutaArchivo, espacioDeEmpresa, leerDataUrl, aDataUrl, archivoEnLaBase,
 } from "./archivos-core.js";
+import { sinEspacio } from "./planes-core.js";
+
+export class LimitePlan extends Error {
+  constructor(mensaje: string) { super(mensaje); this.name = "LimitePlan"; }
+}
 
 const TABLE = "kv_store";
 
@@ -17,6 +22,9 @@ export async function guardarArchivo(sb: any, key: string, value: string, shared
     const d = leerDataUrl(value);
     if (d && d.bytes.length > 0 && d.bytes.length <= MAX_BYTES_ARCHIVO) {
       const ruta = rutaArchivo(key, espacioDeEmpresa(sb.empresaId));
+      // Límite de almacenamiento del plan (Enterprise no tiene). No se guarda en ningún lado: tampoco en la base.
+      const lleno = await sinEspacio(sb, espacioDeEmpresa(sb.empresaId), d.bytes.length);
+      if (lleno) throw new LimitePlan(lleno);
       try {
         const up = await sb.storage.from(BUCKET_ARCHIVOS).upload(ruta, d.bytes, { contentType: d.mime, upsert: true });
         if (up.error) console.error("archivos: no se pudo subir a Storage, queda en la base:", up.error.message);

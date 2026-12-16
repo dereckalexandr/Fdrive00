@@ -86,6 +86,7 @@ const MENSAJES = {
   sin_local: "Falta definir en qué local trabajas. Pídele al administrador que te asigne uno.",
   patente_invalida: "La patente no es válida (formato ABCD12 o AB1234).",
   patente_duplicada: "Ya hay un vehículo activo con esa patente.",
+  limite_vehiculos: "Tu plan no permite más vehículos en el inventario. Da de baja alguno o pide cambiar de plan.",
   marca_modelo_requeridos: "Escribe la marca y el modelo.",
   anio_invalido: "El año no es válido.",
   km_invalido: "El kilometraje no es válido.",
@@ -330,7 +331,7 @@ export function mensajeInvitacion(invitacion, modo = "nueva") {
   }[invitacion] || null;
 }
 
-export const mensajeError = (e) => MENSAJES[e && e.message] || `No se pudo completar la operación. Inténtalo de nuevo.${e && e.detalle ? ` (Detalle técnico: ${e.detalle})` : e && e.message ? ` (código: ${e.message}${e.status ? `, ${e.status}` : ""})` : ""}`;
+export const mensajeError = (e) => (e && (e.message === "limite_plan" || e.message === "plan_sin_modulo") && e.detalle) || MENSAJES[e && e.message] || `No se pudo completar la operación. Inténtalo de nuevo.${e && e.detalle ? ` (Detalle técnico: ${e.detalle})` : e && e.message ? ` (código: ${e.message}${e.status ? `, ${e.status}` : ""})` : ""}`;
 
 export function Aviso({ tipo = "error", children }) {
   const estilos = tipo === "error" ? "bg-rose-50 border-rose-200 text-rose-800" : tipo === "ok" ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-amber-50 border-amber-200 text-stone-800";

@@ -39,6 +39,7 @@ const MENSAJES = {
   no_existe: "Ese registro ya no existe.",
 };
 export function mensajeCrm(e) {
+  if (e && (e.message === "limite_plan" || e.message === "plan_sin_modulo") && e.detalle) return e.detalle;
   return MENSAJES[e && e.message] || "No se pudo completar la operación. Inténtalo de nuevo.";
 }
 
