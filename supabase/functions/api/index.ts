@@ -363,7 +363,7 @@ async function crmOp(s: Session, body: any): Promise<Response> {
 
   /* --- superadministrador (solo la cuenta maestra de la primera empresa) --- */
   const superadmin = s.id === "master" && sb.empresaId === EMPRESA_BASE;
-  if (op === "empresas.puedo") return json({ super: superadmin, plataforma: sb.empresaId === EMPRESA_BASE });
+  if (op === "empresas.get") return json({ super: superadmin, plataforma: sb.empresaId === EMPRESA_BASE });
   if (op.startsWith("empresas.")) {
     if (!superadmin) return json({ error: "forbidden" }, 403);
     return await empresasOp({

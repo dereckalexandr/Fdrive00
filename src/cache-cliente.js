@@ -21,7 +21,7 @@ export const LECTURAS_NOMBRADAS = [
   "gestion.embudo", "marketing.resultados", "leads.hoy", "reservas.por_validar", "equipo.carga", "equipo.habilitaciones",
   "marketing.ads.estado", "marketing.ads.externas", "marketing.ads.google_sugerencias", "marketing.leads.estado",
   "inspecciones.lugares", "inspecciones.informes", "inspecciones.fichas_equipo", "tasaciones.inspecciones",
-  "cierres.pagos", "compras.pagos", "compras.tasaciones", "usuarios.impacto", "anuncios.catalogo", "empresas.puedo",
+  "cierres.pagos", "compras.pagos", "compras.tasaciones", "usuarios.impacto", "anuncios.catalogo",
 ];
 const LECTURA_NOMBRADA = { test: (op) => LECTURAS_NOMBRADAS.includes(op) };
 const SIEMPRE_FRESCO = /^(wa|whatsapp|sistema|archivos)\./;

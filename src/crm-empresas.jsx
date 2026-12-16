@@ -24,7 +24,7 @@ const VACIO = { nombre: "", codigo: "", plan: "pro", adminEmail: "", local: "" }
 /** Quién está conectado: `super` administra empresas; `plataforma` es de la primera empresa (ve el estado del sistema). */
 export function usePerfilAdmin() {
   const [perfil, setPerfil] = useState({ super: false, plataforma: true });
-  useEffect(() => { let vivo = true; crm("empresas.puedo").then((r) => vivo && setPerfil({ super: !!r.super, plataforma: r.plataforma !== false })).catch(() => {}); return () => { vivo = false; }; }, []);
+  useEffect(() => { let vivo = true; crm("empresas.get").then((r) => vivo && setPerfil({ super: !!r.super, plataforma: r.plataforma !== false })).catch(() => {}); return () => { vivo = false; }; }, []);
   return perfil;
 }
 

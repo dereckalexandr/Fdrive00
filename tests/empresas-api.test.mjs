@@ -14,7 +14,7 @@ const datos = { codigo: "autosur", nombre: "Auto Sur", plan: "pro", adminEmail: 
 const entrarAdmin = (email, password, empresa) => { nuevaIp(); return api({ action: "adminLogin", email, password, empresa }); };
 
 test("Solo la cuenta maestra administra empresas", async () => {
-  assert.equal((await crm(admin, "empresas.puedo")).super, true);
+  assert.equal((await crm(admin, "empresas.get")).super, true);
   const lista = await crm(admin, "empresas.list");
   assert.equal(lista.status, 200, JSON.stringify(lista));
   assert.ok(lista.empresas.some((e) => e.codigo === "drivefuturo" && e.base));
@@ -53,7 +53,7 @@ test("El administrador nuevo entra con su código y solo ve lo suyo; la clave ma
 });
 
 test("Un administrador de otra empresa no administra empresas ni ve el estado de la plataforma", async () => {
-  assert.equal((await crm(sur, "empresas.puedo")).super, false);
+  assert.equal((await crm(sur, "empresas.get")).super, false);
   for (const op of ["empresas.list", "empresas.create", "sistema.estado", "archivos.estado"]) assert.equal((await crm(sur, op, { datos })).status, 403, op);
 });
 
