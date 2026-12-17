@@ -49,7 +49,7 @@ export function MarcaConfig({ nombre, onGuardado, onError }) {
     <div className="bg-white border border-stone-200 p-5 flex flex-col gap-3">
       <div>
         <h3 className="font-serif text-lg text-stone-900">Marca</h3>
-        <p className="text-xs text-stone-500">Nombre y logo que aparecen en las pantallas, cotizaciones, notas y contratos. Los datos legales (razón social y RUT) se completan en «Datos de la empresa».</p>
+        <p className="text-xs text-stone-500">Nombre y logo que aparecen en las pantallas, cotizaciones, notas y contratos. Los datos legales (razón social y RUT) se completan en Comercial → Ventas → «Datos de la empresa».</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <label className="text-sm text-stone-700 flex-1 min-w-[220px]">Nombre del negocio
