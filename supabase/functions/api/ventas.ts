@@ -4104,7 +4104,7 @@ export async function ventasOp(ctx: Ctx, body: any): Promise<Response> {
   }
   if (op === "empresa.get") {
     if (!esSupervisor) return err("forbidden", 403);
-    return json({ empresa: await datosEmpresa(), puedeEditar: ctx.esAdmin, calendarioGoogle: googleConfigurado() });
+    return json({ empresa: await datosEmpresa(), puedeEditar: ctx.esAdmin, calendarioGoogle: googleConfigurado(), correo: correoActivo() });
   }
   if (op === "empresa.save") {
     if (!ctx.esAdmin) return err("forbidden", 403);
