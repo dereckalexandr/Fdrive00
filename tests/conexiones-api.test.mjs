@@ -1,0 +1,96 @@
+// Fase 4: WhatsApp propio de cada automotora. Lo que más importa: ninguna usa las credenciales de otra ni las de la plataforma.
+import { test, before } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { iniciarFuncion, api, nuevaIp, loginAdmin, crm, db, meta, manejar } from "./helpers/api-env.mjs";
+import { cifrar, descifrar, validarWhatsapp, olvidarConexiones } from "../supabase/functions/api/conexiones-core.js";
+
+const DF = "df000000-0000-4000-8000-000000000001";
+const DATOS = { token: "EAAtokenPropioDeAutoLuna123456", phoneNumberId: "555000111", wabaId: "777000222", appSecret: "abcdef0123456789abcdef0123456789" };
+let admin, luna, alta, conexion;
+
+before(async () => {
+  await iniciarFuncion();
+  admin = await loginAdmin();
+  alta = await crm(admin, "empresas.create", { datos: { codigo: "autoluna", nombre: "Auto Luna", plan: "pro", adminEmail: "jefe@autoluna.cl" } });
+  nuevaIp();
+  luna = (await api({ action: "adminLogin", email: alta.admin.email, password: alta.admin.clave, empresa: "autoluna" })).token;
+});
+
+const enviarAviso = async (empresa, secreto, phoneId, from) => {
+  const cuerpo = JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "X", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: phoneId }, contacts: [{ profile: { name: "Cliente" }, wa_id: from }], messages: [{ from, id: `wamid.${from}.${phoneId}`, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "hola" } }] } }] }] });
+  const firma = "sha256=" + createHmac("sha256", secreto).update(cuerpo).digest("hex");
+  const res = await manejar(new Request(`http://x/api?whatsapp=1${empresa ? `&empresa=${empresa}` : ""}`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": firma }, body: cuerpo }));
+  return res.status;
+};
+
+test("Cifrado: solo la misma empresa con el mismo secreto puede abrirlo", async () => {
+  const c = await cifrar("secreto-servidor", "empresa-a", { WA_TOKEN: "abc" });
+  assert.ok(!c.includes("abc"));
+  assert.deepEqual(await descifrar("secreto-servidor", "empresa-a", c), { WA_TOKEN: "abc" });
+  assert.deepEqual(await descifrar("secreto-servidor", "empresa-b", c), {});
+  assert.deepEqual(await descifrar("otro", "empresa-a", c), {});
+  assert.equal(validarWhatsapp({ ...DATOS, phoneNumberId: "+56 9" }).error, "numero_invalido");
+});
+
+test("Antes de conectar, la empresa no puede usar el WhatsApp de la primera", async () => {
+  conexion = await crm(luna, "conexiones.get");
+  assert.equal(conexion.status, 200, JSON.stringify(conexion));
+  assert.equal(conexion.conectado, false);
+  assert.match(conexion.webhook, /whatsapp=1&empresa=autoluna$/);
+  assert.ok(conexion.verifyToken.length >= 24);
+  assert.equal((await api({ action: "ventas", token: luna, op: "wa.estado" })).configurado, false);
+  // Ni el secreto ni el token de verificación de la plataforma abren su webhook.
+  assert.notEqual(await enviarAviso("autoluna", "secreto-app-prueba", "PNID1", "56911112222"), 200);
+  const get = await manejar(new Request("http://x/api?whatsapp=1&empresa=autoluna&hub.mode=subscribe&hub.verify_token=verificar-prueba-123&hub.challenge=1"));
+  assert.equal(get.status, 403);
+});
+
+test("La primera empresa no usa esta pantalla", async () => {
+  assert.equal((await crm(admin, "conexiones.get")).status, 409);
+});
+
+test("Guardar: se cifra, no se devuelve ni queda en la bitácora", async () => {
+  const r = await crm(luna, "conexiones.guardar", { datos: DATOS });
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.equal(r.conectado, true);
+  for (const secreto of [DATOS.token, DATOS.appSecret]) {
+    assert.ok(!JSON.stringify(r).includes(secreto));
+    assert.ok(!JSON.stringify(db.tablas.kv_store).includes(secreto));
+    assert.ok(!JSON.stringify(db.tablas.bitacora).includes(secreto));
+  }
+  assert.equal((await api({ action: "ventas", token: luna, op: "wa.estado" })).configurado, true);
+});
+
+test("El webhook propio recibe en su cuenta; con la firma de otra, se rechaza", async () => {
+  const get = await manejar(new Request(`http://x/api?whatsapp=1&empresa=autoluna&hub.mode=subscribe&hub.verify_token=${conexion.verifyToken}&hub.challenge=4321`));
+  assert.equal(await get.text(), "4321");
+  assert.equal(await enviarAviso("autoluna", "secreto-app-prueba", DATOS.phoneNumberId, "56933334444"), 401);
+  assert.equal(await enviarAviso("", DATOS.appSecret, DATOS.phoneNumberId, "56933334444"), 401);
+  assert.equal(await enviarAviso("autoluna", DATOS.appSecret, DATOS.phoneNumberId, "56933334444"), 200);
+  const conv = db.tablas.wa_conversaciones.filter((c) => c.telefono === "56933334444");
+  assert.equal(conv.length, 1);
+  assert.equal(conv[0].empresa_id, alta.empresa.id);
+  assert.equal(db.tablas.wa_conversaciones.filter((c) => c.empresa_id === DF).length, 0);
+  assert.equal(await enviarAviso("no-existe", DATOS.appSecret, DATOS.phoneNumberId, "56933334444"), 404);
+});
+
+test("Al responder usa SU número y SU token", async () => {
+  const antes = meta.llamadas.length;
+  const conv = db.tablas.wa_conversaciones.find((c) => c.telefono === "56933334444");
+  const r = await api({ action: "ventas", token: luna, op: "wa.enviar", id: conv.id, texto: "Hola, te ayudamos" });
+  assert.equal(r.status, 200, JSON.stringify(r));
+  const nuevas = meta.llamadas.slice(antes);
+  assert.ok(nuevas.some((l) => l.ruta.endsWith(`/${DATOS.phoneNumberId}/messages`)));
+  assert.ok(nuevas.every((l) => l.auth === `Bearer ${DATOS.token}`), JSON.stringify(nuevas.map((l) => l.auth)));
+});
+
+test("Si baja a Gratuito o se desconecta, deja de usarse", async () => {
+  await crm(admin, "empresas.update", { id: alta.empresa.id, cambios: { plan: "gratuito" } });
+  olvidarConexiones();
+  assert.notEqual(await enviarAviso("autoluna", DATOS.appSecret, DATOS.phoneNumberId, "56955556666"), 200);
+  assert.equal((await crm(luna, "conexiones.get")).status, 403);
+  await crm(admin, "empresas.update", { id: alta.empresa.id, cambios: { plan: "pro" } });
+  assert.equal((await crm(luna, "conexiones.quitar")).conectado, false);
+  assert.equal((await api({ action: "ventas", token: luna, op: "wa.estado" })).configurado, false);
+});

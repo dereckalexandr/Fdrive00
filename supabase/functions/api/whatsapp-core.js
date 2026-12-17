@@ -282,7 +282,7 @@ export function plantillasParaAdmin(lista) {
 export const MAX_RESPUESTAS = 40;
 /** Sugeridas mientras el local no guarde las suyas. */
 export const RESPUESTAS_SUGERIDAS = [
-  { titulo: "Saludo", texto: "Hola {cliente}, soy {ejecutivo} de Drive Futuro. ¿En qué te puedo ayudar?" },
+  { titulo: "Saludo", texto: "Hola {cliente}, soy {ejecutivo}. ¿En qué te puedo ayudar?" },
   { titulo: "Ubicación del local", texto: "Te esperamos en nuestro local. ¿Quieres que te envíe la ubicación en el mapa?" },
   { titulo: "Horario de atención", texto: "Atendemos de lunes a viernes de 10:00 a 19:00 y los sábados de 10:00 a 14:00." },
   { titulo: "Pedir datos para cotizar", texto: "Para enviarte una cotización necesito tu nombre completo, RUT y si tienes un auto para dejar en parte de pago." },

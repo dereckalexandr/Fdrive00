@@ -9,7 +9,8 @@
 // WA_APP_SECRET (firma de los avisos), WA_VERIFY_TOKEN (verificación del webhook). Opcional: WA_GRAPH_VERSION.
 import { guardarArchivo, leerArchivo } from "./archivos.ts";
 import { planDe, mensajeSinModulo, modulosDe } from "./planes-core.js";
-import { esPlataforma } from "./empresa-core.js";
+import { empresaEnCurso } from "./empresa-core.js";
+import { envEmpresa } from "./conexiones-core.js";
 import {
   telefonoWa, mismoTelefono, nombreDesdePerfil, estadoSiguiente, parsearWebhook, ventanaAbierta, venceVentana, validarTextoWa,
   resumenMensaje, plantillasUsables, armarPlantilla, validarArchivoWa, telefonoVisible, FUENTE_WHATSAPP, MAX_BYTES_MEDIA,
@@ -26,8 +27,8 @@ import { validarConfigBot, estaAbierto, proximaApertura, textoHorario } from "./
 import { bienvenidaLead, registrarBaja, cargarConfigBienvenida, ultimoResultadoBienvenida, enviadasHoy } from "./wa-bienvenida.ts";
 import { validarConfigBienvenida, PLANTILLA_SUGERIDA, PLANTILLA_VENDER, VARIABLES_BIENVENIDA, VARIABLES_VENDER, CLAVE_BIENVENIDA, esPeticionDeBaja } from "./wa-bienvenida-core.js";
 
-const env = (k: string) => (globalThis as any).Deno.env.get(k) ?? "";
-export const waConfigurado = () => esPlataforma() && !!(env("WA_TOKEN") && env("WA_PHONE_NUMBER_ID"));
+const env = (k: string) => envEmpresa(k);
+export const waConfigurado = () => !!(env("WA_TOKEN") && env("WA_PHONE_NUMBER_ID"));
 const graphBase = () => `https://graph.facebook.com/${env("WA_GRAPH_VERSION") || "v24.0"}`;
 const enc = new TextEncoder();
 const SISTEMA = { tipo: "sistema", nombre: "WhatsApp" };
@@ -269,14 +270,15 @@ export type HerramientasWa = {
   evento: (leadId: string, tipo: string, detalle: string) => Promise<void>; usaLeads: boolean;
 };
 
-let cachePlantillas: { at: number; lista: any[] } | null = null;
+const cachePlantillas = new Map<string, { at: number; lista: any[] }>(); // por empresa
 export async function plantillas(forzar = false): Promise<{ ok: boolean; lista: any[]; error?: string }> {
-  if (!forzar && cachePlantillas && Date.now() - cachePlantillas.at < 5 * 60_000) return { ok: true, lista: cachePlantillas.lista };
+  const hit = cachePlantillas.get(empresaEnCurso());
+  if (!forzar && hit && Date.now() - hit.at < 5 * 60_000) return { ok: true, lista: hit.lista };
   if (!env("WA_WABA_ID")) return { ok: false, lista: [], error: "Falta WA_WABA_ID" };
   const r = await graph(`/${encodeURIComponent(env("WA_WABA_ID"))}/message_templates?fields=name,language,status,category,components&limit=200`);
   if (!r.ok) return { ok: false, lista: [], error: r.error };
   const lista = plantillasUsables((r.data && r.data.data) || []);
-  cachePlantillas = { at: Date.now(), lista };
+  cachePlantillas.set(empresaEnCurso(), { at: Date.now(), lista });
   return { ok: true, lista };
 }
 
@@ -563,7 +565,7 @@ export async function whatsappOp(h: HerramientasWa, op: string, body: any): Prom
       if (!v.ok) return err(v.error!);
       const r = await graph(`/${waba}/message_templates`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(v.value) });
       if (!r.ok) return json({ error: "whatsapp_error", detalle: r.error }, 502);
-      cachePlantillas = null;
+      cachePlantillas.delete(empresaEnCurso());
       await h.audit(h.actor, "whatsapp.plantilla_crear", "whatsapp", String((r.data && r.data.id) || v.value.name), { nombre: v.value.name, categoria: v.value.category });
       return json({ plantilla: { id: String((r.data && r.data.id) || ""), nombre: v.value.name, estado: String((r.data && r.data.status) || "PENDING"), categoria: String((r.data && r.data.category) || v.value.category) } });
     }
@@ -572,7 +574,7 @@ export async function whatsappOp(h: HerramientasWa, op: string, body: any): Prom
     if (!/^[a-z0-9_]{3,512}$/.test(nombre)) return err("plantilla_nombre");
     const r = await graph(`/${waba}/message_templates?name=${encodeURIComponent(nombre)}`, { method: "DELETE" });
     if (!r.ok) return json({ error: "whatsapp_error", detalle: r.error }, 502);
-    cachePlantillas = null;
+    cachePlantillas.delete(empresaEnCurso());
     await h.audit(h.actor, "whatsapp.plantilla_borrar", "whatsapp", nombre, { nombre });
     return json({ ok: true });
   }

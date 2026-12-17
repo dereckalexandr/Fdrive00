@@ -9,7 +9,7 @@ El producto se llama **Pista**. Drive Futuro es la primera automotora cliente (p
 - Archivos pesados (fotos, documentos): van a Storage (`archivos-core.js`); en `kv_store` queda un marcador `@archivo:<ruta>`.
 
 ## Comandos
-- Pruebas: `npm test` (node --test, ~40 s, hoy 984). Compilar: `npx vite build`. Demo local: `preview_start` con `demo` (puerto 5199).
+- Pruebas: `npm test` (node --test, ~40 s, hoy 991). Compilar: `npx vite build`. Demo local: `preview_start` con `demo` (puerto 5199).
 - Respaldo de datos: `node scripts/respaldo.mjs`. Despliegue de la función: `node scripts/deploy-api.mjs` (ver la skill `desplegar`).
 
 ## Reglas del proyecto
@@ -20,6 +20,7 @@ El producto se llama **Pista**. Drive Futuro es la primera automotora cliente (p
 - **Superadministrador (Fase 5)**: solo la cuenta maestra de la primera empresa (`empresas.*`, pestaña «Empresas»). Cada otra empresa tiene su propio administrador (`admin_auth` dentro de su alcance; entra con su código). Dentro de `empresas.ts` todo dato de una empresa se toca con `h.enEmpresa(id, …)`. **Integraciones de la plataforma** (correo, Google Calendar, WhatsApp, Ads, IA) se cortan para las demás con `esPlataforma()` / `modulosDe` hasta la Fase 4: una integración nueva con credenciales de entorno debe usar el mismo corte. Antes de crear la segunda empresa: `supabase-crm-empresas-unicos-b.sql`.
 - **Marca por empresa**: ningún texto visible lleva «Drive Futuro» fijo (salvo el sitio público, que es de la primera empresa). Nombre y logo salen de `src/marca.js` (`useMarca`/`getMarca`, acción `marca` del servidor); los contratos reciben razón social y RUT desde el servidor. En el producto se dice «Pista».
 - **Sitio público por empresa**: `/a/<código>` (`src/sitio-ruta.js`); los enlaces del sitio conservan ese prefijo. Es la única vez que la empresa llega en la petición (acción `public`, solo datos públicos y formularios). Toda memoria temporal del servidor con datos de una empresa va separada por `sb.empresaId`.
+- **Credenciales por empresa (Fase 4)**: las integraciones leen con `envEmpresa("X")` (`conexiones-core.js`): la primera empresa usa los secretos del servidor y las demás solo lo que guardaron (cifrado en `empresa::conexiones`, llave derivada de `SESSION_SECRET`: si se cambia, hay que volver a escribirlas). Hoy WhatsApp; Ads, IA, correo y calendario siguen cortados para las demás. Webhook propio: `?whatsapp=1&empresa=<código>`.
 - **Caché del cliente** (`src/cache-cliente.js`): una lectura nueva con nombre propio se agrega a `LECTURAS_NOMBRADAS` solo si NO escribe nada; las de WhatsApp/sistema/archivos son vivas y nunca se guardan. Cualquier cambio vacía la caché. Nunca llamar `setTimeout` como método de otro objeto.
 - Cada ejecución del servidor paga latencia por consulta a la base (cruce de región): minimizar las rondas y usar `Promise.all` cuando las consultas son independientes.
 - Secretos: nunca pedirlos ni mostrarlos en el chat. El usuario pega tokens y claves en su propia terminal. Se recomienda revocar el token al terminar.

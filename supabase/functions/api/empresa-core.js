@@ -19,6 +19,7 @@ export const esEmpresaId = (v) => typeof v === "string" && UUID.test(v);
 let empresaActual = () => EMPRESA_BASE;
 export const registrarEmpresaActual = (fn) => { empresaActual = fn; };
 export const esPlataforma = () => empresaActual() === EMPRESA_BASE;
+export const empresaEnCurso = () => empresaActual();
 
 function conEmpresaEnFilas(filas, empresaId) {
   if (Array.isArray(filas)) return filas.map((f) => ({ ...f, empresa_id: empresaId }));

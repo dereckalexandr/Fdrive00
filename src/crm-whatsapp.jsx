@@ -10,6 +10,7 @@
  */
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { compressImage } from "./photos.js";
+import { getMarca } from "./marca.js";
 import { webmOpusAOgg } from "./webm-ogg.js";
 import { RESTRICCIONES_MICROFONO, armarCadenaVoz, nivelAnalizador } from "./voz-audio.js";
 import { MAX_BYTES_MEDIA, TIPOS_AUDIO, CATEGORIAS_PLANTILLA, validarPlantillaNueva, variablesDe, nombrePlantilla, aplicarRespuesta, validarRespuestas, MAX_RESPUESTAS } from "../supabase/functions/api/whatsapp-core.js";
@@ -601,15 +602,16 @@ function ConfigWhatsapp({ api, locales }) {
   if (cargando && !datos) return null;
   if (!datos || !datos.puedeConfigurar) return null;
   const s = datos.secretos || {};
+  const propia = !!getMarca().codigo;
   const url = "https://lvcmstvcbbvltompunbr.supabase.co/functions/v1/api?whatsapp=1";
   const guardar = async (localId) => { setMsg(""); try { await api("wa.config_save", { localId }); await recargar(); setMsg("Guardado."); } catch (e) { setMsg(mensajeError(e)); } };
   return (
-    <Tarjeta titulo="Conexión con WhatsApp (Administrador)" ayuda="Las credenciales se cargan como secretos en Supabase; aquí solo se ve si están.">
+    <Tarjeta titulo="Conexión con WhatsApp (Administrador)" ayuda={propia ? "Las credenciales se cargan en Configuración → Tu WhatsApp." : "Las credenciales se cargan como secretos en Supabase; aquí solo se ve si están."}>
       <div className="flex flex-col gap-2 text-sm">
-        <div className="flex flex-wrap gap-2">
+        {!propia && <div className="flex flex-wrap gap-2">
           {Object.entries(s).map(([k, ok]) => <span key={k} className={`text-xs px-2 py-0.5 font-mono ${ok ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}`}>{ok ? "✓" : "✗"} {k}</span>)}
-        </div>
-        <p>URL del webhook (en Meta → WhatsApp → Configuración): <span className="font-mono text-xs bg-stone-100 px-1 select-all">{url}</span></p>
+        </div>}
+        {!propia && <p>URL del webhook (en Meta → WhatsApp → Configuración): <span className="font-mono text-xs bg-stone-100 px-1 select-all">{url}</span></p>}
         <Campo etiqueta="Local donde entran los leads nuevos de WhatsApp">
           <select value={datos.localLeads || ""} onChange={(e) => guardar(e.target.value)} className={`${INPUT} md:w-72`}>
             <option value="">Automático (el primer local activo)</option>
@@ -671,7 +673,7 @@ function AdminRespuestas({ api }) {
 
 /** Modelos para partir: el usuario los ajusta antes de enviarlos a Meta. */
 const MODELOS_PLANTILLA = [
-  { titulo: "Seguimiento de cotización", nombre: "seguimiento_cotizacion", categoria: "MARKETING", encabezado: "", cuerpo: "Hola {{1}}, te escribo de Drive Futuro. ¿Pudiste revisar la cotización del {{2}}? Quedo atento a tus dudas.", pie: "Responde a este mensaje para hablar con tu ejecutivo", botones: ["Sí, me interesa", "Más adelante"], ejemplos: ["Pedro", "Toyota Yaris 2020"] },
+  { titulo: "Seguimiento de cotización", nombre: "seguimiento_cotizacion", categoria: "MARKETING", encabezado: "", get cuerpo() { return `Hola {{1}}, te escribo de ${getMarca().nombre}. ¿Pudiste revisar la cotización del {{2}}? Quedo atento a tus dudas.`; }, pie: "Responde a este mensaje para hablar con tu ejecutivo", botones: ["Sí, me interesa", "Más adelante"], ejemplos: ["Pedro", "Toyota Yaris 2020"] },
   { titulo: "Recordatorio de visita", nombre: "recordatorio_visita", categoria: "UTILITY", encabezado: "Recordatorio de visita", cuerpo: "Hola {{1}}, te recordamos tu visita a Drive Futuro el {{2}}. Si necesitas cambiar la hora, responde este mensaje.", pie: "", botones: ["Confirmo", "Cambiar hora"], ejemplos: ["Pedro", "viernes 20 de noviembre a las 11:00"] },
   { titulo: "Nuevo vehículo disponible", nombre: "nuevo_vehiculo_disponible", categoria: "MARKETING", encabezado: "", cuerpo: "Hola {{1}}, llegó un {{2}} que puede interesarte. ¿Quieres que te envíe fotos y el precio?", pie: "", botones: ["Sí, envíame", "No, gracias"], ejemplos: ["Pedro", "Hyundai Tucson 2022"] },
   { titulo: "Documentos pendientes", nombre: "documentos_pendientes", categoria: "UTILITY", encabezado: "", cuerpo: "Hola {{1}}, para avanzar con tu {{2}} nos falta recibir algunos documentos. ¿Me los puedes enviar por este medio?", pie: "", botones: [], ejemplos: ["Pedro", "compra del vehículo"] },

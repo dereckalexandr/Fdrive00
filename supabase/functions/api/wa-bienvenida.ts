@@ -4,6 +4,7 @@
 // que recibimos su solicitud y cuándo lo contactará un ejecutivo. Si responde, se abre la conversación y sigue el asistente o el ejecutivo.
 // Frenos (los formularios públicos se pueden usar para molestar a un tercero): apagado por defecto, un mensaje por teléfono cada 7 días,
 // tope diario, y no se envía si la persona ya está conversando. Nunca lanza: si falla, el lead ya quedó guardado y asignado.
+import { envEmpresa } from "./conexiones-core.js";
 import {
   configBienvenida, valoresBienvenida, claveBienvenidaTelefono, claveBienvenidaDia, yaRecibioBienvenida, CLAVE_BIENVENIDA, CLAVE_BIENVENIDA_ESTADO,
   VARIABLES_BIENVENIDA, VARIABLES_VENDER, esTipoVender, valoresBienvenidaVender, claveBajaTelefono, ETIQUETA_BAJA, TEXTO_CONFIRMA_BAJA,
@@ -12,7 +13,7 @@ import { telefonoWa, armarPlantilla, ventanaAbierta } from "./whatsapp-core.js";
 import { configBot } from "./wa-bot-core.js";
 import { graph, plantillas, waConfigurado } from "./whatsapp.ts";
 
-const env = (k: string) => (globalThis as any).Deno.env.get(k) ?? "";
+const env = (k: string) => envEmpresa(k);
 const ahoraIso = () => new Date().toISOString();
 
 export type DepsBienvenida = {

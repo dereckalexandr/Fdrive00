@@ -58,11 +58,9 @@ test("Un administrador de otra empresa no administra empresas ni ve el estado de
 });
 
 test("Las integraciones de la plataforma no se usan en otra empresa, aunque su plan las incluya", async () => {
-  const wa = await api({ action: "ventas", token: sur, op: "wa.list" });
-  assert.equal(wa.error, "plan_sin_modulo");
-  assert.match(wa.detalle, /Todavía no se puede conectar WhatsApp/);
   const cat = await api({ action: "ventas", token: sur, op: "catalogos" });
-  assert.deepEqual(cat.modulos, ["marketing"]);
+  assert.deepEqual(cat.modulos, ["whatsapp", "marketing"]); // WhatsApp se conecta por empresa; Ads e IA todavía no
+  assert.equal((await api({ action: "ventas", token: sur, op: "wa.estado" })).configurado, false, "no hereda las credenciales de la primera empresa");
   const antes = correos.length;
   const locales = await crm(sur, "locales.list");
   const v = await api({ action: "ventas", token: sur, op: "leads.save", localId: locales.locales[0].id, datos: { nombre: "Cliente Sur", telefono: "+56912345678", tipo: "venta", fuente: "Sitio web" } });

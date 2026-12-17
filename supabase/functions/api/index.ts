@@ -18,6 +18,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { planDe, sinCupo, moduloDeOp, mensajeSinModulo, mensajeFaltaConexion, planPorNombre, modulosDe, olvidarPlanes } from "./planes-core.js";
 import { empresasOp } from "./empresas.ts";
 import { validarLogo } from "./marca-core.js";
+import { cargarConexiones, conexionesOp } from "./conexiones.ts";
 import { conEmpresa, registrarEmpresaActual, EMPRESA_BASE, esEmpresaId } from "./empresa-core.js";
 import {
   ROLES, PERMISO_IDS, permisosDeRol, permisosEfectivos, limpiarExtra,
@@ -610,6 +611,15 @@ async function crmOp(s: Session, body: any): Promise<Response> {
     return json({ ok: true, permisos: permisosDeRol(rol, {}) });
   }
 
+  /* --- conexiones propias de la automotora (la primera usa los secretos del servidor) --- */
+  if (op.startsWith("conexiones.")) {
+    if (sb.empresaId === EMPRESA_BASE) return json({ error: "empresa_base" }, 409);
+    const e = await sb.from("empresas").select("codigo").eq("id", sb.empresaId).maybeSingle();
+    if (e.error) return dbFail(e.error);
+    const webhook = `${String(Deno.env.get("SUPABASE_URL") ?? "").replace(/[/]+$/, "")}/functions/v1/api?whatsapp=1&empresa=${e.data?.codigo ?? ""}`;
+    return await conexionesOp({ sb, json, webhook, audit: (accion, detalle) => audit(actor, accion, "empresa", "conexiones", detalle) }, op, body);
+  }
+
   /* --- marca de la automotora --- */
   if (op === "marca.logo_guardar") {
     const r = validarLogo(body.logo);
@@ -723,7 +733,13 @@ Deno.serve(async (req) => {
   if (Deno.env.get("CONGELADO") === "1") return json({ error: "mantenimiento" }, 503);
   // Avisos de WhatsApp (Meta): .../functions/v1/api?whatsapp=1. Se autentican con la firma de Meta (WA_APP_SECRET), no con sesión.
   if (new URL(req.url).searchParams.has("whatsapp")) {
-    try { const deps = { sb, audit, rolePermOverrides }; return await webhookWhatsapp(req, { ...deps, pagina: (payload: any) => avisoPaginaMeta(deps, payload), ia: { claude: llamarClaude, claveCargada: claudeConfigurado, modelo: modeloClaude(), urlSitio: String(Deno.env.get("SITIO_URL") || "https://fdrive02.vercel.app").replace(/[/]+$/, "") } }); }
+    try {
+      const emp = await empresaDelIngreso(new URL(req.url).searchParams.get("empresa"));
+      if (!emp) return new Response("not found", { status: 404 });
+      const deps = { sb, audit, rolePermOverrides };
+      // Los formularios de anuncios y el asistente con IA todavía usan las cuentas de la plataforma: solo la primera empresa.
+      if (emp !== EMPRESA_BASE) return await alcance.run(emp, async () => { await cargarConexiones(sb); return await webhookWhatsapp(req, deps); });
+      return await webhookWhatsapp(req, { ...deps, pagina: (payload: any) => avisoPaginaMeta(deps, payload), ia: { claude: llamarClaude, claveCargada: claudeConfigurado, modelo: modeloClaude(), urlSitio: String(Deno.env.get("SITIO_URL") || "https://fdrive02.vercel.app").replace(/[/]+$/, "") } }); }
     catch (e) { console.error("whatsapp:", e); return new Response("error", { status: 500 }); }
   }
   // Catálogo de autos para Meta y fotos de los autos del catálogo (públicos, solo lectura): ?catalogo=meta-vehiculos · ?vfoto=<id>&f=<foto>.
@@ -761,12 +777,16 @@ Deno.serve(async (req) => {
   return await alcance.run(sesion0?.emp ?? EMPRESA_BASE, async () => {
   try {
     if (sesion0 && !(await empresaActiva(sesion0.emp!))) return json({ error: "unauthorized" }, 401);
+    if (sesion0 && sb.empresaId !== EMPRESA_BASE) await cargarConexiones(sb);
     // Sitio web público: catálogo y solicitudes de los visitantes (no requiere sesión; se valida y limita adentro).
     if (action === "public") {
       // Única excepción a «la empresa sale de la sesión»: aquí no hay sesión y solo se entregan datos públicos y se reciben solicitudes.
       const emp = await empresaDelIngreso(body.empresa);
       if (!emp) return json({ error: "no_existe" }, 404);
-      return await alcance.run(emp, () => publicOp({ sb, json, audit, isMissingTable, rolePermOverrides, ip }, body));
+      return await alcance.run(emp, async () => {
+        if (emp !== EMPRESA_BASE) await cargarConexiones(sb);
+        return await publicOp({ sb, json, audit, isMissingTable, rolePermOverrides, ip }, body);
+      });
     }
 
     // Tarea programada (pg_cron): manda por correo las alertas de plazos de los leads. Solo con el secreto CRON_SECRET.
