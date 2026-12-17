@@ -1,4 +1,5 @@
 // Llamadas a la acción pública de la función de Supabase (sin sesión): las usan el sitio de la automotora y la consulta de inspecciones.
+import { codigoSitio } from "./sitio-ruta.js";
 import { MENSAJES_WEB } from "../supabase/functions/api/publico-core.js";
 
 const URL_FUNCION = import.meta.env.VITE_SUPABASE_URL ? `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/api` : "";
@@ -11,7 +12,7 @@ export async function llamar(op, extra = {}) {
   const timer = setTimeout(() => ctl.abort(), 30_000);
   let res;
   try {
-    res = await fetch(URL_FUNCION, { method: "POST", headers: { "Content-Type": "application/json", apikey: CLAVE_ANON }, body: JSON.stringify({ action: "public", op, ...extra }), signal: ctl.signal });
+    res = await fetch(URL_FUNCION, { method: "POST", headers: { "Content-Type": "application/json", apikey: CLAVE_ANON }, body: JSON.stringify({ action: "public", op, ...(codigoSitio() ? { empresa: codigoSitio() } : {}), ...extra }), signal: ctl.signal });
   } catch (e) { throw new Error("sin_conexion"); } finally { clearTimeout(timer); }
   let data = null;
   try { data = await res.json(); } catch (e) { /* sin cuerpo */ }

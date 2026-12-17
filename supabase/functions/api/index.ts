@@ -94,7 +94,13 @@ async function marcaDeEmpresa() {
   if (n.error) throw n.error;
   if (l.error) throw l.error;
   const nombre = n.data?.valor || (sb.empresaId === EMPRESA_BASE ? CONFIG_DEFECTO.sitio_nombre : "");
-  return { nombre: String(nombre), logo: String(l.data?.value ?? "") };
+  let codigo = "";
+  if (sb.empresaId !== EMPRESA_BASE) {
+    const e = await sb.from("empresas").select("codigo").eq("id", sb.empresaId).maybeSingle();
+    if (e.error) throw e.error;
+    codigo = String(e.data?.codigo ?? "");
+  }
+  return { nombre: String(nombre), logo: String(l.data?.value ?? ""), codigo };
 }
 
 const olvidarEmpresas = () => { activas.clear(); olvidarPlanes(); };
@@ -294,20 +300,22 @@ const LIVE_CACHE_MS = 15_000;
 // Tablas del CRM no creadas todavía (falta ejecutar supabase-crm-setup.sql).
 const isMissingTable = (e: any) => e?.code === "42P01" || e?.code === "PGRST205" || /does not exist|schema cache/i.test(String(e?.message ?? ""));
 
-let rolesCache: { at: number; overrides: Record<string, string[]> } | null = null;
+const rolesCache = new Map<string, { at: number; overrides: Record<string, string[]> }>(); // por empresa
 async function rolePermOverrides(): Promise<Record<string, string[]>> {
-  if (rolesCache && Date.now() - rolesCache.at < LIVE_CACHE_MS) return rolesCache.overrides;
+  const emp = sb.empresaId as string;
+  const hit = rolesCache.get(emp);
+  if (hit && Date.now() - hit.at < LIVE_CACHE_MS) return hit.overrides;
   const { data, error } = await sb.from("roles_permisos").select("rol, permisos");
   if (error) throw error;
   const overrides: Record<string, string[]> = {};
   for (const r of data ?? []) overrides[r.rol] = r.permisos ?? [];
-  rolesCache = { at: Date.now(), overrides };
+  rolesCache.set(emp, { at: Date.now(), overrides });
   return overrides;
 }
 
 type VivoUsuario = { activo: boolean; roles: string[]; permisos: string[]; nombre: string; localId: string | null };
 const liveUsers = new Map<string, { at: number; value: VivoUsuario | null }>();
-const dropLiveCache = () => { liveUsers.clear(); rolesCache = null; };
+const dropLiveCache = () => { liveUsers.clear(); rolesCache.clear(); };
 
 /** Estado ACTUAL de una persona (activa, roles, permisos). Cache de 15 s para no consultar en cada tecla. */
 async function liveUser(id: string) {
@@ -755,7 +763,10 @@ Deno.serve(async (req) => {
     if (sesion0 && !(await empresaActiva(sesion0.emp!))) return json({ error: "unauthorized" }, 401);
     // Sitio web público: catálogo y solicitudes de los visitantes (no requiere sesión; se valida y limita adentro).
     if (action === "public") {
-      return await publicOp({ sb, json, audit, isMissingTable, rolePermOverrides, ip }, body);
+      // Única excepción a «la empresa sale de la sesión»: aquí no hay sesión y solo se entregan datos públicos y se reciben solicitudes.
+      const emp = await empresaDelIngreso(body.empresa);
+      if (!emp) return json({ error: "no_existe" }, 404);
+      return await alcance.run(emp, () => publicOp({ sb, json, audit, isMissingTable, rolePermOverrides, ip }, body));
     }
 
     // Tarea programada (pg_cron): manda por correo las alertas de plazos de los leads. Solo con el secreto CRON_SECRET.

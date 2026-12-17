@@ -8,6 +8,7 @@
  */
 import { EmpresasTab, usePerfilAdmin } from "./crm-empresas.jsx";
 import { MarcaConfig } from "./crm-marca.jsx";
+import { useMarca } from "./marca.js";
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from "react";
 // La gráfica pesa mucho: se carga recién cuando se abre el resumen.
 const GraficoActividad = lazy(() => import("./charts.jsx").then((m) => ({ default: m.GraficoActividad })));
@@ -588,6 +589,7 @@ function NumeroEditor({ clave, etiqueta, valor, sufijo, paso, onGuardado, onErro
 
 /** Datos que muestra el sitio web público (nombre, WhatsApp, dirección) y la tasa para la cuota referencial. */
 function SitioWebConfig({ c, ok, mal }) {
+  const marca = useMarca();
   const Fila = ({ clave, etiqueta, ayuda, valor, ancho = "w-64", placeholder }) => {
     const [v, setV] = useState(String(valor ?? ""));
     const [guardando, setGuardando] = useState(false);
@@ -602,7 +604,8 @@ function SitioWebConfig({ c, ok, mal }) {
     );
   };
   return (
-    <Tarjeta titulo="Sitio web público" ayuda="Lo que ven los visitantes en el catálogo de la dirección principal del sitio. Los vehículos disponibles y reservados se publican solos.">
+    <Tarjeta titulo="Sitio web público" ayuda="Lo que ven los visitantes en el catálogo de tu sitio. Los vehículos disponibles y reservados se publican solos.">
+      {marca.codigo && <p className="text-sm text-stone-700 mb-2">Tu sitio: <a className="underline text-amber-800 break-all" href={`/a/${marca.codigo}`} target="_blank" rel="noreferrer">{window.location.host}/a/{marca.codigo}</a></p>}
       <Fila clave="sitio_whatsapp" etiqueta="WhatsApp" ayuda="Con código de país y sin símbolos, por ejemplo 56912345678. Vacío = sin botón de WhatsApp." valor={c.sitio_whatsapp} ancho="w-48" placeholder="56912345678" />
       <Fila clave="sitio_direccion" etiqueta="Dirección" valor={c.sitio_direccion} placeholder="Calle 123, Comuna" />
       <NumeroEditor clave="tasa_mensual_web" etiqueta="Tasa mensual para la cuota referencial del financiamiento" valor={c.tasa_mensual_web} sufijo="% mes" paso="0.1" onGuardado={ok} onError={mal} />
@@ -853,7 +856,7 @@ function ConfigTab() {
         <NumeroEditor clave="vigencia_cotizacion_dias" etiqueta="Vigencia de una cotización" valor={c.vigencia_cotizacion_dias} sufijo="días" paso="1" onGuardado={ok} onError={mal} />
         <NumeroEditor clave="dias_reserva" etiqueta="Duración de una reserva" valor={c.dias_reserva} sufijo="días" paso="1" onGuardado={ok} onError={mal} />
       </Tarjeta>
-      {perfil.plataforma && <SitioWebConfig c={c} ok={ok} mal={mal} />}
+      <SitioWebConfig c={c} ok={ok} mal={mal} />
       <AfpYUfConfig />
       <TextoEditor clave="condiciones_cotizacion" titulo="Condiciones en el PDF de la cotización" ayuda="Este texto aparece al final de cada cotización que se entrega al cliente. Redáctalo con tus condiciones comerciales." valor={c.condiciones_cotizacion} onGuardado={ok} onError={mal} />
       <Tarjeta titulo="Alertas del panel de gestión" ayuda="Cuándo el panel del Jefe Local marca un lead como desatendido o detenido.">

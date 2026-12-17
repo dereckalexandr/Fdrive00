@@ -3,6 +3,7 @@
 // Lo llama index.ts con la acción "public". Aquí NO hay sesión: por eso todo lo que sale pasa por una lista cerrada de campos
 // (nunca la patente, el costo ni las notas internas) y todo lo que entra se valida, se limita por IP y por teléfono y crea
 // leads normales del CRM con la fuente «Sitio web», que se reparten solos entre los ejecutivos habilitados.
+import { esPlataforma } from "./empresa-core.js";
 import { leerArchivo } from "./archivos.ts";
 import { permisosEfectivos, configCompleta } from "./crm-core.js";
 import { elegirAsignado } from "./ventas-core.js";
@@ -183,9 +184,12 @@ export async function publicOp(ctx: CtxPublico, body: any): Promise<Response> {
     if (error) throw error;
     const guardada: Record<string, unknown> = {};
     for (const r of data ?? []) guardada[r.clave] = r.valor;
+    // El valor inicial del nombre es el de la primera empresa: ninguna otra lo hereda.
+    if (!esPlataforma() && !guardada.sitio_nombre) guardada.sitio_nombre = "Automotora";
     return configCompleta(guardada);
   }
-  const datosEmpresa = (c: any) => ({ nombre: c.sitio_nombre, whatsapp: c.sitio_whatsapp, direccion: c.sitio_direccion, tasaMensual: c.tasa_mensual_web });
+  const datosEmpresa = (c: any, logo = "") => ({ nombre: c.sitio_nombre, whatsapp: c.sitio_whatsapp, direccion: c.sitio_direccion, tasaMensual: c.tasa_mensual_web, logo, autocompleta: esPlataforma() });
+  const logoEmpresa = async () => String((await sb.from("kv_store").select("value").eq("key", "empresa::logo").maybeSingle()).data?.value ?? "");
 
   /* ---------- catálogo ---------- */
   // Política de privacidad: quién es el responsable (datos públicos de la empresa: razón social, RUT, domicilio y correo de contacto).
@@ -202,15 +206,16 @@ export async function publicOp(ctx: CtxPublico, body: any): Promise<Response> {
   }
 
   if (op === "catalogo") {
-    const [vq, lq, cfg] = await Promise.all([
+    const [vq, lq, cfg, logo] = await Promise.all([
       sb.from("vehiculos").select("id, marca, modelo, version, anio, km, color, transmision, combustible, precio_lista, precio_financiamiento, estado, activo, fotos, local_id, creado_en").eq("activo", true).in("estado", ESTADOS_VISIBLES).order("creado_en", { ascending: false }),
       sb.from("locales").select("id, nombre, direccion, activo"),
       config(),
+      logoEmpresa(),
     ]);
     if (vq.error) return fallo(vq.error);
     const vehiculos = (vq.data ?? []).filter(visibleEnCatalogo).slice(0, 400).map(vehiculoPublico);
     const locales = (lq.data ?? []).filter((l: any) => l.activo !== false && vehiculos.some((v: any) => v.localId === l.id)).map((l: any) => ({ id: l.id, nombre: l.nombre, direccion: l.direccion || null }));
-    return json({ vehiculos, locales, empresa: datosEmpresa(cfg) });
+    return json({ vehiculos, locales, empresa: datosEmpresa(cfg, logo) });
   }
 
   /* ---------- detalle de un vehículo ---------- */
@@ -223,14 +228,15 @@ export async function publicOp(ctx: CtxPublico, body: any): Promise<Response> {
     let descripcion = sugerirAviso({ ...v, precio_lista: v.precio_lista }).descripcion;
     const aq = await sb.from("anuncios").select("descripcion, estado").eq("vehiculo_id", v.id);
     if (!aq.error) { const a = (aq.data ?? []).find((x: any) => x.estado !== "baja"); if (a && a.descripcion) descripcion = a.descripcion; }
-    const [cfg, lq] = await Promise.all([config(), v.local_id ? sb.from("locales").select("nombre, direccion").eq("id", v.local_id).maybeSingle() : Promise.resolve({ data: null })]);
-    return json({ vehiculo: { ...vehiculoPublico(v), descripcion }, local: lq.data ? { nombre: lq.data.nombre, direccion: lq.data.direccion || null } : null, empresa: datosEmpresa(cfg) });
+    const [cfg, lq, logo] = await Promise.all([config(), v.local_id ? sb.from("locales").select("nombre, direccion").eq("id", v.local_id).maybeSingle() : Promise.resolve({ data: null }), logoEmpresa()]);
+    return json({ vehiculo: { ...vehiculoPublico(v), descripcion }, local: lq.data ? { nombre: lq.data.nombre, direccion: lq.data.direccion || null } : null, empresa: datosEmpresa(cfg, logo) });
   }
 
   /* ---------- datos de un vehículo por patente (para el formulario «vende tu auto») ---------- */
   // Solo entrega marca, modelo y año. Lo ya consultado se responde desde la base de datos sin gastar cupo; el sitio web puede gastar
   // como máximo la mitad del cupo diario (el resto queda para el personal). Ver patentes.ts.
   if (op === "patente") {
+    if (!esPlataforma()) return err("no_disponible", 404);
     if (superaLimitePatentes(ctx.ip)) return err("demasiadas_solicitudes", 429);
     const r = await consultarPatente(sb, body.patente, "web", ctx.isMissingTable);
     if (!r.ok) return err(r.error, r.status);

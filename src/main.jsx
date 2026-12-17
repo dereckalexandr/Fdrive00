@@ -40,12 +40,17 @@ const SitioPista = lazy(() => import("./sitio-pista.jsx"));
 // en cualquier ruta. «/pista» muestra la presentación en cualquier dirección, para revisarla en local.
 const host = window.location.hostname.toLowerCase();
 const esAppPista = () => host === "app.pistacrm.com";
+// «/a/<código>» es el sitio público de una automotora, en cualquiera de las direcciones (también en las de Pista).
+const esSitioDeEmpresa = () => /^\/a\/[a-z0-9][a-z0-9_-]{1,39}(\/|$)/i.test(window.location.pathname);
+
 function esSitioPista() {
+  if (esSitioDeEmpresa()) return false;
   const ruta = window.location.pathname.replace(/\/+$/, "");
   return host === "pistacrm.com" || host === "www.pistacrm.com" || ruta === "/pista";
 }
 
 function esPlataforma() {
+  if (esSitioDeEmpresa()) return false;
   const ruta = window.location.pathname.replace(/\/+$/, "");
   return esAppPista() || ruta === "/plataforma" || ruta.startsWith("/plataforma/");
 }

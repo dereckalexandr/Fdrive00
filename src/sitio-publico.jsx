@@ -15,6 +15,7 @@ import { InputDinero } from "./campo-dinero.jsx";
 import { PLAZOS_FINANCIAMIENTO, PAISES } from "../supabase/functions/api/publico-core.js";
 import { camposDesdePatente } from "./datos-patente.js";
 import { llamar, textoError } from "./publico-api.js";
+import { baseSitio, codigoSitio } from "./sitio-ruta.js";
 import Privacidad from "./sitio-privacidad.jsx";
 
 const clp = (n) => `$${Math.round(Number(n)).toLocaleString("es-CL")}`;
@@ -22,16 +23,21 @@ const clp = (n) => `$${Math.round(Number(n)).toLocaleString("es-CL")}`;
 const precioDestacado = (v) => (v.bonoFinanciamiento > 0 ? v.precioFinanciamiento : v.precio);
 const km = (n) => `${Number(n).toLocaleString("es-CL")} km`;
 const nombreVeh = (v) => [v.marca, v.modelo, v.version].filter(Boolean).join(" ");
+const BASE = baseSitio();
+const enlace = (ruta) => BASE + (BASE && ruta === "/" ? "" : ruta);
+const rutaActual = () => window.location.pathname.slice(BASE.length) || "/";
+// Nombre antes de que responda el servidor: solo el sitio de la primera empresa puede mostrar el suyo.
+const NOMBRE_INICIAL = codigoSitio() ? "" : "Drive Futuro";
 
 /* ---------- navegación dentro del sitio (sin recargar) ---------- */
 function useRuta() {
-  const [ruta, setRuta] = useState(() => window.location.pathname);
+  const [ruta, setRuta] = useState(rutaActual);
   useEffect(() => {
-    const f = () => { setRuta(window.location.pathname); window.scrollTo({ top: 0 }); };
+    const f = () => { setRuta(rutaActual()); window.scrollTo({ top: 0 }); };
     window.addEventListener("popstate", f);
     return () => window.removeEventListener("popstate", f);
   }, []);
-  const ir = (destino) => { window.history.pushState({}, "", destino); setRuta(destino.split("?")[0]); window.scrollTo({ top: 0 }); };
+  const ir = (destino) => { window.history.pushState({}, "", enlace(destino)); setRuta(destino.split("?")[0]); window.scrollTo({ top: 0 }); };
   return [ruta, ir];
 }
 
@@ -68,13 +74,15 @@ function Marco({ empresa, ir, children }) {
     <div className="min-h-screen bg-stone-50 text-stone-900 flex flex-col">
       <header className="bg-stone-900 text-stone-100">
         <div className="marco-crm py-4 flex items-center justify-between gap-4">
-          <a href="/" onClick={(e) => { e.preventDefault(); ir("/"); }} className="flex items-center gap-2.5 font-serif text-xl md:text-2xl">
-            <span className="w-9 h-9 rounded-xl bg-amber-500 text-stone-900 text-sm font-bold flex items-center justify-center">{String((empresa && empresa.nombre) || "Drive Futuro").split(/s+/).slice(0, 2).map((x) => x[0]).join("").toUpperCase()}</span>
-            {(empresa && empresa.nombre) || "Drive Futuro"}
+          <a href={enlace("/")} onClick={(e) => { e.preventDefault(); ir("/"); }} className="flex items-center gap-2.5 font-serif text-xl md:text-2xl">
+            {empresa && empresa.logo
+              ? <img src={empresa.logo} alt="" className="h-9 max-w-[140px] object-contain bg-white rounded-lg p-1" />
+              : <span className="w-9 h-9 rounded-xl bg-amber-500 text-stone-900 text-sm font-bold flex items-center justify-center">{String((empresa && empresa.nombre) || NOMBRE_INICIAL).split(/\s+/).slice(0, 2).map((x) => x[0] || "").join("").toUpperCase()}</span>}
+            {(empresa && empresa.nombre) || NOMBRE_INICIAL}
           </a>
           <nav className="flex items-center gap-2 md:gap-5 text-sm">
-            <a href="/" onClick={(e) => { e.preventDefault(); ir("/"); }} className="hidden md:inline text-stone-300 hover:text-white">Vehículos</a>
-            <a href="/vender" onClick={(e) => { e.preventDefault(); ir("/vender"); }} className="text-stone-300 hover:text-white">Vende tu auto</a>
+            <a href={enlace("/")} onClick={(e) => { e.preventDefault(); ir("/"); }} className="hidden md:inline text-stone-300 hover:text-white">Vehículos</a>
+            <a href={enlace("/vender")} onClick={(e) => { e.preventDefault(); ir("/vender"); }} className="text-stone-300 hover:text-white">Vende tu auto</a>
             {wa && <a href={wa} target="_blank" rel="noreferrer" className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-3.5 py-1.5 rounded-lg">WhatsApp</a>}
           </nav>
         </div>
@@ -82,8 +90,8 @@ function Marco({ empresa, ir, children }) {
       <main className="flex-1">{children}</main>
       <footer className="bg-stone-900 text-stone-400 text-xs">
         <div className="marco-crm py-6 flex flex-col md:flex-row md:items-center md:justify-between gap-2">
-          <p>{(empresa && empresa.nombre) || "Drive Futuro"}{empresa && empresa.direccion ? ` · ${empresa.direccion}` : ""}</p>
-          <p>Los precios y la disponibilidad pueden cambiar sin aviso. <a href="/privacidad" onClick={(e) => { e.preventDefault(); ir("/privacidad"); }} className="underline hover:text-white">Política de privacidad</a> · <a href="/plataforma" className="underline hover:text-white">Acceso del personal</a></p>
+          <p>{(empresa && empresa.nombre) || NOMBRE_INICIAL}{empresa && empresa.direccion ? ` · ${empresa.direccion}` : ""}</p>
+          <p>Los precios y la disponibilidad pueden cambiar sin aviso. <a href={enlace("/privacidad")} onClick={(e) => { e.preventDefault(); ir("/privacidad"); }} className="underline hover:text-white">Política de privacidad</a> · <a href="/plataforma" className="underline hover:text-white">Acceso del personal</a></p>
         </div>
       </footer>
     </div>
@@ -158,7 +166,7 @@ function Formulario({ tipo, vehiculo, locales = [], empresa, onCerrar }) {
             {tipo === "vender" && <Campo etiqueta="¿Qué prefieres?"><select value={f.modalidad} onChange={(e) => set("modalidad", e.target.value)} className={INPUT}><option value="vender">Vender mi auto</option><option value="consignar">Consignarlo</option></select></Campo>}
             <div>
               <Campo etiqueta="Patente"><input value={f.patente} onChange={(e) => set("patente", e.target.value.toUpperCase())} className={`${INPUT} font-mono`} placeholder="ABCD12" required /></Campo>
-              <button type="button" onClick={buscarPatente} disabled={buscandoPatente || !/^([A-Z]{4}\d{2}|[A-Z]{2}\d{4})$/.test(f.patente.replace(/[^A-Z0-9]/g, ""))} className="mt-1.5 text-sm text-amber-700 underline underline-offset-2 disabled:text-stone-400 disabled:no-underline">{buscandoPatente ? "Buscando…" : "Buscar los datos de mi auto"}</button>
+              {(!empresa || empresa.autocompleta !== false) && <button type="button" onClick={buscarPatente} disabled={buscandoPatente || !/^([A-Z]{4}\d{2}|[A-Z]{2}\d{4})$/.test(f.patente.replace(/[^A-Z0-9]/g, ""))} className="mt-1.5 text-sm text-amber-700 underline underline-offset-2 disabled:text-stone-400 disabled:no-underline">{buscandoPatente ? "Buscando…" : "Buscar los datos de mi auto"}</button>}
               {msgPatente && <p className={`text-xs mt-1 ${msgPatente.ok ? "text-emerald-700" : "text-rose-700"}`}>{msgPatente.texto}</p>}
             </div>
             <Campo etiqueta="Marca"><input value={f.marca} onChange={(e) => set("marca", e.target.value)} className={INPUT} required /></Campo>
@@ -207,7 +215,7 @@ function Formulario({ tipo, vehiculo, locales = [], empresa, onCerrar }) {
       </label>
       {verPrivacidad && (
         <p className="text-xs text-stone-600 bg-stone-100 p-3">
-          Usamos tu nombre, teléfono, correo y lo que nos cuentes solo para responder esta solicitud y contactarte sobre ella. No los vendemos ni los compartimos con terceros ajenos a la operación (por ejemplo, la financiera, si tú pides financiamiento). Puedes pedirnos ver, corregir o borrar tus datos escribiéndonos por WhatsApp o en el local. <a href="/privacidad" target="_blank" rel="noreferrer" className="underline">Política de privacidad completa</a>.
+          Usamos tu nombre, teléfono, correo y lo que nos cuentes solo para responder esta solicitud y contactarte sobre ella. No los vendemos ni los compartimos con terceros ajenos a la operación (por ejemplo, la financiera, si tú pides financiamiento). Puedes pedirnos ver, corregir o borrar tus datos escribiéndonos por WhatsApp o en el local. <a href={enlace("/privacidad")} target="_blank" rel="noreferrer" className="underline">Política de privacidad completa</a>.
         </p>
       )}
       {estado.error && <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2" role="alert">{estado.error}</p>}
@@ -240,7 +248,7 @@ function Ventana({ titulo, onCerrar, children }) {
 ========================================================= */
 function Tarjeta({ v, ir }) {
   return (
-    <a href={`/vehiculo/${v.id}`} onClick={(e) => { e.preventDefault(); ir(`/vehiculo/${v.id}`); }} className="group bg-white border border-stone-200 rounded-2xl overflow-hidden hover:border-amber-400 hover:shadow-elevada hover:-translate-y-0.5 transition-all flex flex-col">
+    <a href={enlace(`/vehiculo/${v.id}`)} onClick={(e) => { e.preventDefault(); ir(`/vehiculo/${v.id}`); }} className="group bg-white border border-stone-200 rounded-2xl overflow-hidden hover:border-amber-400 hover:shadow-elevada hover:-translate-y-0.5 transition-all flex flex-col">
       <div className="relative overflow-hidden">
         <Foto vehiculoId={v.id} fotoId={v.fotos[0]} alt={`${nombreVeh(v)} ${v.anio}`} className="aspect-[4/3] group-hover:scale-[1.03] transition-transform duration-300" />
         {v.reservado && <span className="absolute top-3 left-3 bg-stone-900/90 text-white text-xs font-medium px-2.5 py-1 rounded-full">Reservado</span>}
@@ -282,7 +290,7 @@ function Catalogo({ datos, ir }) {
         <div className="marco-crm py-10 md:py-14">
           <h1 className="font-serif text-3xl md:text-5xl leading-tight max-w-2xl">Tu próximo auto, con respaldo y financiamiento a tu medida</h1>
           <p className="text-stone-300 mt-3 max-w-xl text-sm md:text-base">Vehículos revisados e inspeccionados. Consulta, agenda una visita o cotiza tu cuota en minutos.</p>
-          <div className="flex flex-wrap gap-2 mt-6"><a href="/vender" onClick={(e) => { e.preventDefault(); ir("/vender"); }} className={BTN}>Vende o consigna tu auto</a></div>
+          <div className="flex flex-wrap gap-2 mt-6"><a href={enlace("/vender")} onClick={(e) => { e.preventDefault(); ir("/vender"); }} className={BTN}>Vende o consigna tu auto</a></div>
         </div>
       </section>
       <section className="marco-crm py-6 flex flex-col gap-5">
@@ -314,7 +322,7 @@ function Detalle({ id, ir, locales }) {
   useEffect(() => {
     let vivo = true;
     setEstado({ cargando: true, error: "", datos: null });
-    llamar("vehiculo", { id }).then((d) => { if (vivo) { setEstado({ cargando: false, error: "", datos: d }); document.title = `${nombreVeh(d.vehiculo)} ${d.vehiculo.anio} · ${(d.empresa && d.empresa.nombre) || "Drive Futuro"}`; } })
+    llamar("vehiculo", { id }).then((d) => { if (vivo) { setEstado({ cargando: false, error: "", datos: d }); document.title = `${nombreVeh(d.vehiculo)} ${d.vehiculo.anio} · ${(d.empresa && d.empresa.nombre) || NOMBRE_INICIAL}`; } })
       .catch((e) => vivo && setEstado({ cargando: false, error: e.status === 404 ? "Este vehículo ya no está disponible." : textoError(e), datos: null }));
     return () => { vivo = false; };
   }, [id]);
@@ -322,7 +330,7 @@ function Detalle({ id, ir, locales }) {
   if (estado.error) return (
     <div className="marco-crm py-10 flex flex-col gap-4 items-start">
       <p className="text-stone-800">{estado.error}</p>
-      <a href="/" onClick={(e) => { e.preventDefault(); ir("/"); }} className={BTN}>Ver todos los vehículos</a>
+      <a href={enlace("/")} onClick={(e) => { e.preventDefault(); ir("/"); }} className={BTN}>Ver todos los vehículos</a>
     </div>
   );
   const { vehiculo: v, local, empresa } = estado.datos;
@@ -330,7 +338,7 @@ function Detalle({ id, ir, locales }) {
   const datosTecnicos = [["Año", v.anio], ["Kilometraje", km(v.km)], ["Transmisión", v.transmision], ["Combustible", v.combustible], ["Color", v.color]].filter(([, x]) => x);
   return (
     <div className="marco-crm !max-w-7xl py-6 flex flex-col gap-6">
-      <a href="/" onClick={(e) => { e.preventDefault(); ir("/"); }} className="text-sm text-stone-600 hover:underline">← Volver a los vehículos</a>
+      <a href={enlace("/")} onClick={(e) => { e.preventDefault(); ir("/"); }} className="text-sm text-stone-600 hover:underline">← Volver a los vehículos</a>
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         <div className="lg:col-span-3 flex flex-col gap-3">
           <div className="relative"><Foto key={v.fotos[foto]} vehiculoId={v.id} fotoId={v.fotos[foto]} alt={`${nombreVeh(v)} ${v.anio}`} className="aspect-[4/3]" />{v.reservado && <span className="absolute top-3 left-3 bg-stone-900 text-white text-sm px-3 py-1">Reservado</span>}</div>
@@ -385,9 +393,9 @@ export default function SitioPublico() {
   const [ruta, ir] = useRuta();
   const [estado, setEstado] = useState({ cargando: true, error: "", datos: null });
   useEffect(() => {
-    document.title = "Vehículos · Drive Futuro";
+    document.title = NOMBRE_INICIAL ? `Vehículos · ${NOMBRE_INICIAL}` : "Vehículos";
     let vivo = true;
-    llamar("catalogo").then((d) => { if (vivo) { setEstado({ cargando: false, error: "", datos: d }); document.title = `Vehículos usados · ${(d.empresa && d.empresa.nombre) || "Drive Futuro"}`; } })
+    llamar("catalogo").then((d) => { if (vivo) { setEstado({ cargando: false, error: "", datos: d }); document.title = `Vehículos usados · ${(d.empresa && d.empresa.nombre) || NOMBRE_INICIAL}`; } })
       .catch((e) => vivo && setEstado({ cargando: false, error: e.message === "sin_servidor" ? "El sitio todavía no está conectado al servidor." : textoError(e), datos: null }));
     return () => { vivo = false; };
   }, []);

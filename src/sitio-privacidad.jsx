@@ -4,6 +4,7 @@
  */
 import React, { useEffect, useState } from "react";
 import { llamar } from "./publico-api.js";
+import { codigoSitio } from "./sitio-ruta.js";
 import { seccionesPrivacidad, ACTUALIZADA } from "./privacidad-texto.js";
 
 export default function Privacidad() {
@@ -14,7 +15,7 @@ export default function Privacidad() {
     llamar("privacidad").then((d) => { if (vivo) setDatos(d); }).catch(() => { if (vivo) setDatos({}); });
     return () => { vivo = false; };
   }, []);
-  useEffect(() => { document.title = `Política de privacidad · ${(datos && datos.sitio) || "Drive Futuro"}`; }, [datos]);
+  useEffect(() => { document.title = `Política de privacidad · ${(datos && datos.sitio) || (codigoSitio() ? "Automotora" : "Drive Futuro")}`; }, [datos]);
 
   if (!datos) return <p className="max-w-3xl mx-auto px-4 py-10 text-stone-600">Cargando…</p>;
   const secciones = seccionesPrivacidad(datos);
