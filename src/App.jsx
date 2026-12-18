@@ -34,6 +34,8 @@ function authErrorMessage(e, fallback) {
   const m = e && e.message;
   if (m === "too_many_attempts") return "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.";
   if (m === "server_not_configured") return "El servidor de acceso no está configurado.";
+  if (m === "codigo_incorrecto") return "Código incorrecto. Revisa que la hora de tu teléfono sea automática o prueba con el siguiente código.";
+  if (m === "ticket_vencido") return "Pasaron más de 5 minutos o cambió la clave. Vuelve a ingresar.";
   return fallback;
 }
 
@@ -1380,7 +1382,9 @@ function InspectorDashboard({ inspector, onExit, crm }) {
 ========================================================= */
 function AdminAuthGate({ onSuccess, onExit }) {
   const [config, setConfig] = useState(undefined); // undefined=cargando, false=sin clave adicional, true=con clave adicional
-  const [mode, setMode] = useState("login"); // login | setup | recover | reset | show-code
+  const [mode, setMode] = useState("login"); // login | codigo2fa | setup | recover | reset | show-code
+  const [ticket2fa, setTicket2fa] = useState("");
+  const [codigo2fa, setCodigo2fa] = useState("");
   const [error, setError] = useState("");
 
   // setup / reset
@@ -1427,12 +1431,25 @@ function AdminAuthGate({ onSuccess, onExit }) {
   const handleLogin = async () => {
     setError("");
     try {
-      await window.auth.adminLogin(loginEmail.trim(), loginPw, empresa);
+      const r = await window.auth.adminLogin(loginEmail.trim(), loginPw, empresa);
+      if (r && r.requiere2fa) { setLoginPw(""); setTicket2fa(r.ticket); setCodigo2fa(""); setMode("codigo2fa"); return; }
       try { empresa ? localStorage.setItem("pista.empresa", empresa) : localStorage.removeItem("pista.empresa"); } catch { /* sin almacenamiento local */ }
       setLoginPw("");
       onSuccess();
     } catch (e) {
       setError(authErrorMessage(e, "Correo o clave incorrectos."));
+    }
+  };
+
+  const handleCodigo2fa = async () => {
+    setError("");
+    try {
+      await window.auth.adminLogin2fa(ticket2fa, codigo2fa);
+      try { empresa ? localStorage.setItem("pista.empresa", empresa) : localStorage.removeItem("pista.empresa"); } catch { /* sin almacenamiento local */ }
+      onSuccess();
+    } catch (e) {
+      setError(authErrorMessage(e, "No se pudo completar el ingreso."));
+      if (e && e.message === "ticket_vencido") { setTicket2fa(""); setMode("login"); }
     }
   };
 
@@ -1470,6 +1487,7 @@ function AdminAuthGate({ onSuccess, onExit }) {
           <p className="text-xs uppercase tracking-widest text-stone-400 mb-1">Acceso administrador</p>
           <h2 className="font-serif text-xl text-stone-900">
             {mode === "login" && "Ingresa tu clave"}
+            {mode === "codigo2fa" && "Verificación en dos pasos"}
             {mode === "setup" && "Crea tu clave de acceso"}
             {mode === "recover" && "Recuperar acceso"}
             {mode === "reset" && "Define una nueva clave"}
@@ -1544,6 +1562,21 @@ function AdminAuthGate({ onSuccess, onExit }) {
                 {config ? "Cambiar clave adicional" : "Crear una clave adicional"}
               </button>}
             </div>
+          </>
+        )}
+
+        {mode === "codigo2fa" && (
+          <>
+            <p className="text-xs text-stone-500">Escribe el código de 6 dígitos de tu aplicación de autenticación. Si perdiste el teléfono, usa uno de tus códigos de respaldo.</p>
+            <div>
+              <label className="text-xs text-stone-500 block mb-1">Código</label>
+              <input type="text" inputMode="text" autoComplete="one-time-code" value={codigo2fa} onChange={(e) => setCodigo2fa(e.target.value)} autoFocus placeholder="000000"
+                onKeyDown={(e) => { if (e.key === "Enter") handleCodigo2fa(); }}
+                className="w-full border border-stone-300 px-3 py-2 text-lg font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            {error && <p className="text-xs text-rose-600">{error}</p>}
+            <button type="button" onClick={handleCodigo2fa} className="bg-stone-900 text-white px-4 py-2 text-sm font-medium hover:bg-stone-800">Verificar</button>
+            <button type="button" onClick={() => { setError(""); setTicket2fa(""); setMode("login"); }} className="text-xs text-stone-500 hover:underline text-left">Volver</button>
           </>
         )}
 

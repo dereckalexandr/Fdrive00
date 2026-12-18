@@ -8,6 +8,7 @@
  */
 import { EmpresasTab, usePerfilAdmin } from "./crm-empresas.jsx";
 import { MarcaConfig } from "./crm-marca.jsx";
+import { SeguridadAdmin } from "./crm-seguridad.jsx";
 import { WhatsappPropio, CorreoPropio, IaPropia, AdsPropio } from "./crm-conexiones.jsx";
 import { useMarca } from "./marca.js";
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from "react";
@@ -858,6 +859,7 @@ function ConfigTab() {
         <NumeroEditor clave="dias_reserva" etiqueta="Duración de una reserva" valor={c.dias_reserva} sufijo="días" paso="1" onGuardado={ok} onError={mal} />
       </Tarjeta>
       <SitioWebConfig c={c} ok={ok} mal={mal} />
+      <SeguridadAdmin />
       {!perfil.plataforma && <CorreoPropio />}
       {!perfil.plataforma && <WhatsappPropio />}
       {!perfil.plataforma && <IaPropia />}

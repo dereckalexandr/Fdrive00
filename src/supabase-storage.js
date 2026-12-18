@@ -27,6 +27,12 @@ let sessionToken = null;
 // La sesión se guarda en sessionStorage: sobrevive a recargar la página, pero se borra al cerrar la pestaña o el navegador
 // (no queda guardada de forma permanente en el dispositivo). El token vence solo en el servidor (8 a 12 horas).
 const CLAVE_SESION = "df-sesion";
+const abrirSesionAdmin = (token) => {
+  limpiarTodo(); olvidarAprendido();
+  sessionToken = token;
+  guardarSesion({ tipo: "admin", token });
+  cargarMarca();
+};
 const guardarSesion = (datos) => { try { sessionStorage.setItem(CLAVE_SESION, JSON.stringify(datos)); } catch (e) { /* modo privado o sin almacenamiento: se pide ingresar de nuevo al recargar */ } };
 const leerSesion = () => { try { return JSON.parse(sessionStorage.getItem(CLAVE_SESION) || "null"); } catch (e) { return null; } };
 export function olvidarSesion() {
@@ -163,12 +169,16 @@ const supabaseAuth = {
   async adminStatus(empresa) {
     try { return (await call({ action: "adminStatus", ...(empresa ? { empresa } : {}) })).hasExtra; } catch (e) { return false; }
   },
+  // Con segundo factor activo, la clave correcta devuelve { requiere2fa, ticket } y falta el código (adminLogin2fa).
   async adminLogin(email, password, empresa) {
-    const { token } = await call({ action: "adminLogin", email, password, ...(empresa ? { empresa } : {}) });
-    limpiarTodo(); olvidarAprendido();
-    sessionToken = token;
-    guardarSesion({ tipo: "admin", token });
-    cargarMarca();
+    const r = await call({ action: "adminLogin", email, password, ...(empresa ? { empresa } : {}) });
+    if (r.requiere_2fa) return { requiere2fa: true, ticket: r.ticket };
+    abrirSesionAdmin(r.token);
+    return {};
+  },
+  async adminLogin2fa(ticket, code) {
+    const { token } = await call({ action: "adminLogin2fa", ticket, code });
+    abrirSesionAdmin(token);
   },
   async adminSetup({ masterEmail, masterPassword, email, password }) {
     return (await call({ action: "adminSetup", masterEmail, masterPassword, email, password })).recoveryCode;

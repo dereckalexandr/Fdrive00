@@ -20,6 +20,7 @@ import { empresasOp } from "./empresas.ts";
 import { validarLogo } from "./marca-core.js";
 import { cargarConexiones, conexionesOp } from "./conexiones.ts";
 import { origenPermitido } from "./cors-core.js";
+import { mfaActivo, mfaOp, comprobarSegundoFactor, quitarMfa } from "./mfa.ts";
 import { conEmpresa, registrarEmpresaActual, EMPRESA_BASE, esEmpresaId } from "./empresa-core.js";
 import {
   ROLES, PERMISO_IDS, permisosDeRol, permisosEfectivos, limpiarExtra,
@@ -172,6 +173,24 @@ async function signSession(role: Session["role"], id: string, ttl: number, emp: 
   return `${body}.${b64url(sig)}`;
 }
 
+/** Comprobante de que la clave fue correcta, válido 5 minutos, para completar el ingreso con el segundo factor. No sirve como sesión. */
+async function firmarTicket(p: string, emp: string, pv: string) {
+  const body = b64url(enc.encode(JSON.stringify({ t: "2fa", p, emp, pv, exp: Math.floor(Date.now() / 1000) + 300 })));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(), enc.encode(body)));
+  return `${body}.${b64url(sig)}`;
+}
+async function leerTicket(token: unknown): Promise<{ p: string; emp: string; pv: string } | null> {
+  if (typeof token !== "string" || !SESSION_SECRET) return null;
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return null;
+  try {
+    if (!(await crypto.subtle.verify("HMAC", await hmacKey(), unb64url(sig), enc.encode(body)))) return null;
+    const t = JSON.parse(new TextDecoder().decode(unb64url(body)));
+    if (t.t !== "2fa" || !(t.p === "master" || t.p === "extra") || !esEmpresaId(t.emp) || !(t.exp > Date.now() / 1000)) return null;
+    return { p: t.p, emp: t.emp, pv: String(t.pv ?? "") };
+  } catch { return null; }
+}
+
 async function readSession(token: unknown): Promise<Session | null> {
   if (typeof token !== "string" || !SESSION_SECRET) return null;
   const [body, sig] = token.split(".");
@@ -274,7 +293,7 @@ function ownPrefixes(s: Session): string[] {
 }
 
 function canKv(s: Session, op: string, key: string): boolean {
-  if (key === "admin_auth") return false; // solo uso interno de esta función
+  if (key === "admin_auth" || key.startsWith("mfa::") || key.startsWith("intentos::")) return false; // solo uso interno de esta función
   if (s.role === "admin") return true;
   // Fotos del inventario (vfoto::<vehiculo>::<foto>): las ve quien ve el inventario; las sube o borra quien lo edita.
   if (s.role === "user" && key.startsWith("vfoto::")) {
@@ -427,6 +446,17 @@ async function crmOp(s: Session, body: any): Promise<Response> {
     throw e;
   };
 
+  /* --- segundo factor del propio administrador --- */
+  if (op.startsWith("seguridad.mfa_")) {
+    const principal = s.id === "master" ? "master" : "extra";
+    const cuenta = principal === "master" ? ADMIN_EMAIL : String(((await adminAuthRecord()) ?? {}).email ?? "admin");
+    const clave = `${sb.empresaId}|${principal}`;
+    return await mfaOp({
+      sb, json, principal, cuenta, emisor: "Pista", audit: (accion, detalle) => audit(actor, accion, "admin", principal, detalle),
+      bloqueado: () => blocked(clave, "admin2fa"), fallo: () => fail(clave, "admin2fa"),
+    }, op, body);
+  }
+
   /* --- superadministrador (solo la cuenta maestra de la primera empresa) --- */
   const superadmin = s.id === "master" && sb.empresaId === EMPRESA_BASE;
   if (op === "empresas.get") return json({ super: superadmin, plataforma: sb.empresaId === EMPRESA_BASE });
@@ -437,6 +467,7 @@ async function crmOp(s: Session, body: any): Promise<Response> {
       // Un id vacío o mal formado NUNCA debe caer en la primera empresa: se corta.
       enEmpresa: (id, fn) => { if (!esEmpresaId(id)) throw new Error("empresa inválida"); return alcance.run(id, async () => await fn()); },
       audit: (accion, id, detalle) => audit(actor, accion, "empresa", id, detalle),
+      quitarMfa: () => quitarMfa(sb, "extra"),
       guardarAdmin: async (email, clave) => {
         const code = genRecoveryCode();
         await dbSet("admin_auth", JSON.stringify({ email, passwordHash: await hashSecret(clave), recoveryHash: await hashSecret(code), updatedAt: new Date().toISOString() }));
@@ -882,16 +913,38 @@ const manejarPeticion = async (req: Request): Promise<Response> => {
       const cuentaAdmin = `${emp ?? "?"}|${typeof email === "string" ? email.trim().toLowerCase().slice(0, 120) : ""}`;
       if (await blocked(ip, "admin", [cuentaAdmin, "adminmail"])) return json({ error: "too_many_attempts" }, 429);
       // La clave maestra solo abre la primera empresa; cada otra tiene su propio administrador.
-      if (emp === EMPRESA_BASE && await masterOk(email, password)) return json({ token: await signSession("admin", "master", ADMIN_TTL_S, EMPRESA_BASE, await versionClave(ADMIN_PASSWORD_HASH)) });
+      const entrarAdmin = async (principal: "master" | "extra", empId: string, hash: unknown) => {
+        const pv = await versionClave(hash);
+        if (await alcance.run(empId, () => mfaActivo(sb, principal))) return json({ requiere_2fa: true, ticket: await firmarTicket(principal, empId, pv) });
+        return json({ token: await signSession("admin", principal, ADMIN_TTL_S, empId, pv) });
+      };
+      if (emp === EMPRESA_BASE && await masterOk(email, password)) return await entrarAdmin("master", EMPRESA_BASE, ADMIN_PASSWORD_HASH);
       const rec = emp ? await alcance.run(emp, () => adminAuthRecord()) : null;
       if (rec && typeof email === "string" && typeof password === "string") {
         const emailOk = email.trim().toLowerCase() === String(rec.email ?? "").toLowerCase();
         const pwOk = await verifySecret(password, rec.passwordHash);
-        if (emailOk && pwOk) return json({ token: await signSession("admin", "extra", ADMIN_TTL_S, emp!, await versionClave(rec.passwordHash)) });
+        if (emailOk && pwOk) return await entrarAdmin("extra", emp!, rec.passwordHash);
       }
       await fail(ip, "admin");
       await fail(cuentaAdmin, "adminmail");
       return json({ error: "invalid_credentials" }, 401);
+    }
+
+    // Segundo paso del ingreso de administrador: el comprobante de la clave + el código de la aplicación (o uno de respaldo).
+    if (action === "adminLogin2fa") {
+      const t = await leerTicket(body.ticket);
+      if (!t) return json({ error: "ticket_vencido" }, 401);
+      const cuenta = `${t.emp}|${t.p}`;
+      if (await blocked(ip, "admin2fa", [cuenta, "admin2fa"])) return json({ error: "too_many_attempts" }, 429);
+      return await alcance.run(t.emp, async () => {
+        // Si la clave cambió mientras tanto, el comprobante ya no vale.
+        if (!(await sesionVigente({ role: "admin", id: t.p, emp: t.emp, pv: t.pv, exp: 0 }))) return json({ error: "ticket_vencido" }, 401);
+        if (!(await comprobarSegundoFactor(sb, t.p, body.code))) {
+          await fail(ip, "admin2fa"); await fail(cuenta, "admin2fa");
+          return json({ error: "codigo_incorrecto" }, 401);
+        }
+        return json({ token: await signSession("admin", t.p, ADMIN_TTL_S, t.emp, t.pv) });
+      });
     }
 
     if (action === "adminSetup") {
@@ -1049,7 +1102,7 @@ const manejarPeticion = async (req: Request): Promise<Response> => {
         const esc = prefix.replace(/[\\%_]/g, (m) => `\\${m}`);
         const { data, error } = await sb.from(TABLE).select("key").like("key", `${esc}%`);
         if (error) throw error;
-        const keys = (data ?? []).map((r: any) => r.key).filter((k: string) => k !== "admin_auth");
+        const keys = (data ?? []).map((r: any) => r.key).filter((k: string) => k !== "admin_auth" && !k.startsWith("mfa::") && !k.startsWith("intentos::"));
         return json({ keys });
       }
 

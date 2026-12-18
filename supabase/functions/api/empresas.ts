@@ -11,6 +11,8 @@ export type HerramientasEmpresas = {
   audit: (accion: string, entidadId: string, detalle: Record<string, unknown>) => Promise<void>;
   /** Guarda el administrador de la empresa del alcance actual y devuelve su código de recuperación. */
   guardarAdmin: (email: string, clave: string) => Promise<string>;
+  /** Quita el segundo factor del administrador de la empresa del alcance actual. */
+  quitarMfa: () => Promise<void>;
   olvidar: () => void;
   base: string;
 };
@@ -80,6 +82,18 @@ export async function empresasOp(h: HerramientasEmpresas, op: string, body: any)
     h.olvidar();
     await h.audit("empresa.editar", id, { codigo: actual.data.codigo, ...v.value });
     return json({ empresa: r.data });
+  }
+
+  // Si el administrador de una automotora pierde su teléfono y sus códigos de respaldo, la cuenta maestra le quita el segundo factor.
+  if (op === "empresas.reset_2fa") {
+    const id = String(body.id ?? "");
+    const actual = await h.sb.from("empresas").select("id, codigo").eq("id", id).maybeSingle();
+    if (actual.error) throw actual.error;
+    if (!actual.data) return json({ error: "no_existe" }, 404);
+    await h.enEmpresa(id, () => h.quitarMfa());
+    h.olvidar();
+    await h.audit("empresa.reset_2fa", id, { codigo: actual.data.codigo });
+    return json({ ok: true });
   }
 
   if (op === "empresas.nueva_clave") {

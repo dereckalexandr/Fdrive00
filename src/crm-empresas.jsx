@@ -77,6 +77,10 @@ export function EmpresasTab() {
     if (!email) return;
     hacer(async () => { const r = await crm("empresas.nueva_clave", { id: e.id, email }); setEntrega({ codigo: e.codigo, ...r.admin }); });
   };
+  const quitar2fa = (e) => {
+    if (!window.confirm(`¿Quitar el segundo factor del administrador de ${e.nombre}? Hazlo solo si perdió su teléfono y sus códigos de respaldo, y tras confirmar que es esa persona. Podrá volver a activarlo.`)) return;
+    hacer(() => crm("empresas.reset_2fa", { id: e.id }));
+  };
   const campo = (k) => ({ value: nueva[k], onChange: (ev) => setNueva({ ...nueva, [k]: ev.target.value }), className: INPUT });
 
   return (
@@ -101,6 +105,7 @@ export function EmpresasTab() {
                   {ESTADOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
                 </select>
                 {!e.base && <button type="button" className={BTN} disabled={ocupado} onClick={() => nuevaClave(e)}>Nueva clave</button>}
+                {!e.base && <button type="button" className={BTN} disabled={ocupado} onClick={() => quitar2fa(e)}>Quitar 2FA</button>}
               </li>
             ))}
           </ul>
