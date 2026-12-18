@@ -737,8 +737,14 @@ Deno.serve(async (req) => {
       const emp = await empresaDelIngreso(new URL(req.url).searchParams.get("empresa"));
       if (!emp) return new Response("not found", { status: 404 });
       const deps = { sb, audit, rolePermOverrides };
-      // Los formularios de anuncios y el asistente con IA todavía usan las cuentas de la plataforma: solo la primera empresa.
-      if (emp !== EMPRESA_BASE) return await alcance.run(emp, async () => { await cargarConexiones(sb); return await webhookWhatsapp(req, deps); });
+      // Los formularios de anuncios todavía usan las cuentas de la plataforma: solo la primera empresa. La IA, con la clave propia de cada una.
+      if (emp !== EMPRESA_BASE) return await alcance.run(emp, async () => {
+        await cargarConexiones(sb);
+        const [plan, e] = await Promise.all([planDe(sb), sb.from("empresas").select("codigo").eq("id", emp).maybeSingle()]);
+        const sitio = String(Deno.env.get("APP_URL") || "").replace(/[/]+$/, "") + "/a/" + String(e.data?.codigo ?? "");
+        const ia = modulosDe(plan, emp).includes("ia") ? { claude: llamarClaude, claveCargada: claudeConfigurado, modelo: modeloClaude(), urlSitio: sitio } : undefined;
+        return await webhookWhatsapp(req, { ...deps, ...(ia ? { ia } : {}) });
+      });
       return await webhookWhatsapp(req, { ...deps, pagina: (payload: any) => avisoPaginaMeta(deps, payload), ia: { claude: llamarClaude, claveCargada: claudeConfigurado, modelo: modeloClaude(), urlSitio: String(Deno.env.get("SITIO_URL") || "https://fdrive02.vercel.app").replace(/[/]+$/, "") } }); }
     catch (e) { console.error("whatsapp:", e); return new Response("error", { status: 500 }); }
   }

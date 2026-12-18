@@ -2,8 +2,8 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { iniciarFuncion, api, nuevaIp, loginAdmin, crm, db, meta, manejar, correos } from "./helpers/api-env.mjs";
-import { cifrar, descifrar, validarWhatsapp, validarCorreo, olvidarConexiones } from "../supabase/functions/api/conexiones-core.js";
+import { iniciarFuncion, api, nuevaIp, loginAdmin, crm, db, meta, manejar, correos, entorno } from "./helpers/api-env.mjs";
+import { cifrar, descifrar, validarWhatsapp, validarCorreo, validarIa, olvidarConexiones } from "../supabase/functions/api/conexiones-core.js";
 
 const DF = "df000000-0000-4000-8000-000000000001";
 const DATOS = { token: "EAAtokenPropioDeAutoLuna123456", phoneNumberId: "555000111", wabaId: "777000222", appSecret: "abcdef0123456789abcdef0123456789" };
@@ -123,4 +123,25 @@ test("Correo propio: sin conectar no sale nada; conectado, sale desde SU dominio
 test("Validar correo: acepta solo la dirección y limpia el nombre", () => {
   assert.deepEqual(validarCorreo({ apiKey: "re_abcdefghijklmnopqrst", desde: "ventas@midominio.cl" }).value, { RESEND_API_KEY: "re_abcdefghijklmnopqrst", MAIL_FROM: "ventas@midominio.cl" });
   assert.equal(validarCorreo({ apiKey: "re_abcdefghijklmnopqrst", desde: "Mi <Auto> <a@b.cl>" }).ok, false);
+});
+
+test("IA propia: solo en planes que la incluyen, con la clave de la empresa y nunca la de la plataforma", async () => {
+  entorno.ANTHROPIC_API_KEY = "sk-ant-plataforma-secreta-000000";
+  assert.equal(validarIa({ apiKey: "sk-ant-corta" }).error, "clave_ia_invalida");
+  // Pro no incluye el asistente con IA.
+  const g = await crm(luna, "conexiones.get");
+  assert.equal(g.iaDisponible, false);
+  assert.equal((await crm(luna, "conexiones.guardar_ia", { datos: { apiKey: "sk-ant-api03-abcdefghijklmnopqrstuvwxyz" } })).status, 403);
+  // Enterprise sí; antes de guardar su clave, no hereda la de la plataforma.
+  await crm(admin, "empresas.update", { id: alta.empresa.id, cambios: { plan: "enterprise" } });
+  olvidarConexiones();
+  assert.equal((await api({ action: "ventas", token: luna, op: "wa.bot_estado" })).ia.claveCargada, false, "no usa la clave de la plataforma");
+  const r = await crm(luna, "conexiones.guardar_ia", { datos: { apiKey: "sk-ant-api03-abcdefghijklmnopqrstuvwxyz" } });
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.equal(r.ia.conectada, true);
+  for (const t of [JSON.stringify(r), JSON.stringify(db.tablas.kv_store), JSON.stringify(db.tablas.bitacora)]) assert.ok(!t.includes("abcdefghijklmnopqrstuvwxyz"));
+  assert.equal((await api({ action: "ventas", token: luna, op: "wa.bot_estado" })).ia.claveCargada, true);
+  assert.equal((await crm(luna, "conexiones.quitar_ia")).ia.conectada, false);
+  assert.equal((await api({ action: "ventas", token: luna, op: "wa.bot_estado" })).ia.claveCargada, false);
+  delete entorno.ANTHROPIC_API_KEY;
 });

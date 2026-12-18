@@ -9,11 +9,49 @@ const ERRORES = {
   clave_correo_invalida: "La clave de Resend debe empezar con «re_».",
   remitente_invalido: "Escribe el remitente como «Nombre <avisos@tudominio.cl>» o solo la dirección.",
   dominio_de_la_plataforma: "El remitente debe ser de TU dominio, ya verificado en tu cuenta de Resend. No se puede usar el de Pista.",
-  plan_sin_modulo: "Tu plan no incluye WhatsApp.",
+  clave_ia_invalida: "La clave de Anthropic debe empezar con «sk-ant-».",
+  plan_sin_modulo: "Tu plan no incluye este módulo.",
 };
 const INPUT = "mt-1 w-full border border-stone-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-amber-500";
 const BTN = "px-3 py-1.5 text-sm border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-50";
 const VACIO = { token: "", phoneNumberId: "", wabaId: "", appSecret: "" };
+
+/** Asistente con IA: la clave de Anthropic es de la automotora y el uso se cobra a su cuenta. */
+export function IaPropia() {
+  const [estado, setEstado] = useState(null);
+  const [clave, setClave] = useState("");
+  const [msg, setMsg] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const correr = useCallback(async (op, params, exito) => {
+    setOcupado(true); setMsg("");
+    try { setEstado(await window.auth.crm(op, params)); if (exito) { setClave(""); setMsg(exito); } }
+    catch (e) { setMsg(ERRORES[e && e.message] || (e && e.detalle) || "No se pudo completar. Inténtalo de nuevo."); }
+    setOcupado(false);
+  }, []);
+  useEffect(() => { correr("conexiones.get", {}); }, [correr]);
+  if (estado && !estado.iaDisponible) return null;
+  return (
+    <div className="bg-white border border-stone-200 p-5 flex flex-col gap-3">
+      <div>
+        <h3 className="font-serif text-lg text-stone-900">Tu asistente con IA</h3>
+        <p className="text-xs text-stone-500">Responde por WhatsApp fuera de horario con Claude. Usa TU cuenta de Anthropic (console.anthropic.com → API Keys): el consumo se cobra ahí. La clave se guarda cifrada y no se vuelve a mostrar.</p>
+      </div>
+      {!estado ? <p className="text-sm text-stone-500">{msg || "Cargando…"}</p> : (
+        <>
+          <p className={`text-sm ${estado.ia.conectada ? "text-emerald-700" : "text-stone-600"}`}>{estado.ia.conectada ? "✓ Clave guardada" : "Sin conectar"}</p>
+          <label className="text-sm text-stone-700">Clave de Anthropic
+            <input type="password" autoComplete="off" value={clave} onChange={(e) => setClave(e.target.value)} placeholder={estado.ia.conectada ? "guardada (escribe para cambiarla)" : "sk-ant-…"} className={INPUT} />
+          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className={BTN} disabled={ocupado || !clave.trim()} onClick={() => correr("conexiones.guardar_ia", { datos: { apiKey: clave } }, "Guardada.")}>Guardar</button>
+            {estado.ia.conectada && <button type="button" className={BTN} disabled={ocupado} onClick={() => window.confirm("¿Quitar la clave? El asistente con IA dejará de responder.") && correr("conexiones.quitar_ia", {}, "Quitada.")}>Quitar</button>}
+            {msg && <span className="text-xs text-stone-600">{msg}</span>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** Correo propio: la automotora conecta su cuenta de Resend y envía desde su dominio. Sin esto, no sale ningún aviso por correo. */
 export function CorreoPropio() {

@@ -19,7 +19,7 @@ const RECURSOS = {
 };
 
 // WhatsApp ya se puede conectar por empresa (conexiones-core.js); lo demás todavía no.
-const CON_CREDENCIALES_PROPIAS = ["ia", "ads", "portales"];
+const CON_CREDENCIALES_PROPIAS = ["ads", "portales"];
 /** Módulos disponibles: los del plan, menos los que necesitan credenciales propias en una empresa que aún no puede conectarlas. */
 export function modulosDe(plan, empresaId) {
   const m = planPorNombre(plan).modulos;

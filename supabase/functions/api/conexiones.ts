@@ -1,5 +1,5 @@
 // Lectura y escritura de las conexiones propias de la automotora de la petición en curso (ver conexiones-core.js).
-import { CAMPOS_WHATSAPP, CAMPOS_TODOS, CLAVE_CONEXIONES, cifrar, descifrar, validarWhatsapp, validarCorreo, CAMPOS_CORREO, conexionesCargadas, recordarConexiones, olvidarConexiones } from "./conexiones-core.js";
+import { CAMPOS_WHATSAPP, CAMPOS_TODOS, CLAVE_CONEXIONES, cifrar, descifrar, validarWhatsapp, validarCorreo, CAMPOS_CORREO, CAMPOS_IA, validarIa, conexionesCargadas, recordarConexiones, olvidarConexiones } from "./conexiones-core.js";
 import { planDe, modulosDe } from "./planes-core.js";
 
 const secreto = () => String((globalThis as any).Deno.env.get("SESSION_SECRET") ?? "");
@@ -15,8 +15,9 @@ export async function cargarConexiones(sb: any) {
   if (conexionesCargadas(sb.empresaId)) return;
   const [plan, guardadas] = await Promise.all([planDe(sb), leerGuardadas(sb)]);
   // El correo es propio de la empresa en cualquier plan; WhatsApp solo si su plan lo incluye.
-  const sinWa = !modulosDe(plan, sb.empresaId).includes("whatsapp");
-  recordarConexiones(sb.empresaId, sinWa ? Object.fromEntries(Object.entries(guardadas).filter(([k]) => !CAMPOS_WHATSAPP.includes(k))) : guardadas);
+  const mods = modulosDe(plan, sb.empresaId);
+  const vedado = (k: string) => (CAMPOS_WHATSAPP.includes(k) && !mods.includes("whatsapp")) || (CAMPOS_IA.includes(k) && !mods.includes("ia"));
+  recordarConexiones(sb.empresaId, Object.fromEntries(Object.entries(guardadas).filter(([k]) => !vedado(k))));
 }
 
 export type DepsConexiones = { sb: any; json: (b: unknown, s?: number) => Response; audit: (accion: string, detalle: Record<string, unknown>) => Promise<void>; webhook: string };
@@ -24,14 +25,16 @@ export type DepsConexiones = { sb: any; json: (b: unknown, s?: number) => Respon
 /** Solo el Administrador de una automotora distinta de la primera (index.ts lo comprueba). Las credenciales nunca se devuelven. */
 export async function conexionesOp(d: DepsConexiones, op: string, body: any): Promise<Response> {
   const { sb, json } = d;
-  const conWhatsapp = modulosDe(await planDe(sb), sb.empresaId).includes("whatsapp");
+  const mods = modulosDe(await planDe(sb), sb.empresaId);
+  const conWhatsapp = mods.includes("whatsapp");
+  const conIa = mods.includes("ia");
   const sinPlan = () => json({ error: "plan_sin_modulo", detalle: "Tu plan no incluye WhatsApp." }, 403);
   const previo = await leerGuardadas(sb);
   const resumen = (v: Record<string, string>) => ({
     conectado: !!(v.WA_TOKEN && v.WA_PHONE_NUMBER_ID), phoneNumberId: v.WA_PHONE_NUMBER_ID || "", wabaId: v.WA_WABA_ID || "",
     tieneToken: !!v.WA_TOKEN, tieneSecreto: !!v.WA_APP_SECRET, webhook: d.webhook,
     // El token de verificación lo genera Pista y se muestra para copiarlo en Meta.
-    verifyToken: v.WA_VERIFY_TOKEN || "", whatsappDisponible: conWhatsapp,
+    verifyToken: v.WA_VERIFY_TOKEN || "", whatsappDisponible: conWhatsapp, iaDisponible: conIa, ia: { conectada: !!v.ANTHROPIC_API_KEY },
     correo: { conectado: !!(v.RESEND_API_KEY && v.MAIL_FROM), desde: v.MAIL_FROM || "", tieneClave: !!v.RESEND_API_KEY },
   });
   const guardar = async (valores: Record<string, string>) => {
@@ -46,6 +49,19 @@ export async function conexionesOp(d: DepsConexiones, op: string, body: any): Pr
     // La primera vez se crea el token de verificación, para poder configurar Meta antes de guardar lo demás.
     const actual = previo.WA_VERIFY_TOKEN || !conWhatsapp ? previo : await guardar({ ...previo, WA_VERIFY_TOKEN: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("") });
     return json(resumen(actual));
+  }
+  if (op === "conexiones.guardar_ia" || op === "conexiones.quitar_ia") {
+    if (!conIa) return json({ error: "plan_sin_modulo", detalle: "Tu plan no incluye el asistente con IA." }, 403);
+    if (op === "conexiones.quitar_ia") {
+      const valores = await guardar(Object.fromEntries(Object.entries(previo).filter(([k]) => !CAMPOS_IA.includes(k))));
+      await d.audit("conexion.ia_quitar", {});
+      return json(resumen(valores));
+    }
+    const r = validarIa(body.datos, previo);
+    if (!r.ok) return json({ error: r.error }, 400);
+    const valores = await guardar({ ...previo, ...r.value });
+    await d.audit("conexion.ia", {});
+    return json(resumen(valores));
   }
   if (op === "conexiones.guardar_correo") {
     const r = validarCorreo(body.datos, previo);

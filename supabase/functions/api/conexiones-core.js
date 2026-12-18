@@ -4,7 +4,8 @@ import { esPlataforma, empresaEnCurso } from "./empresa-core.js";
 
 export const CAMPOS_WHATSAPP = ["WA_TOKEN", "WA_PHONE_NUMBER_ID", "WA_WABA_ID", "WA_APP_SECRET", "WA_VERIFY_TOKEN"];
 export const CAMPOS_CORREO = ["RESEND_API_KEY", "MAIL_FROM"];
-export const CAMPOS_TODOS = [...CAMPOS_WHATSAPP, ...CAMPOS_CORREO];
+export const CAMPOS_IA = ["ANTHROPIC_API_KEY"];
+export const CAMPOS_TODOS = [...CAMPOS_WHATSAPP, ...CAMPOS_CORREO, ...CAMPOS_IA];
 export const CLAVE_CONEXIONES = "empresa::conexiones";
 
 const cargadas = new Map(); // empresaId → { at, valores }
@@ -36,6 +37,13 @@ export function validarCorreo(d, previo = {}) {
   if (esDominioVedado(dominioDe(direccion))) return { ok: false, error: "dominio_de_la_plataforma" };
   const nombre = ((m[1] || "").replace(/[<>",;\r\n]/g, " ").replace(/\s+/g, " ").trim());
   return { ok: true, value: { RESEND_API_KEY: clave, MAIL_FROM: nombre ? `${nombre} <${direccion}>` : direccion } };
+}
+
+/** Valida la clave de Anthropic de la automotora (el asistente de WhatsApp se cobra a su cuenta, nunca a la de Pista). */
+export function validarIa(d, previo = {}) {
+  const clave = String((d || {}).apiKey ?? "").trim() || previo.ANTHROPIC_API_KEY || "";
+  if (!/^sk-ant-[A-Za-z0-9_-]{20,300}$/.test(clave)) return { ok: false, error: "clave_ia_invalida" };
+  return { ok: true, value: { ANTHROPIC_API_KEY: clave } };
 }
 
 const DIGITOS = /^\d{5,25}$/;
