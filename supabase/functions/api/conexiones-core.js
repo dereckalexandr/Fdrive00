@@ -7,7 +7,7 @@ export const CLAVE_CONEXIONES = "empresa::conexiones";
 
 const cargadas = new Map(); // empresaId → { at, valores }
 export const conexionesCargadas = (empresaId, ahora = Date.now()) => { const c = cargadas.get(empresaId); return c && ahora - c.at < 30_000 ? c.valores : null; };
-export const recordarConexiones = (empresaId, valores, ahora = Date.now()) => cargadas.set(empresaId, { at: ahora, valores });
+export const recordarConexiones = (empresaId, valores, nombre = "", ahora = Date.now()) => cargadas.set(empresaId, { at: ahora, valores, nombre });
 export const olvidarConexiones = () => cargadas.clear();
 
 /** Variable de una integración para la empresa de la petición en curso. */
@@ -17,6 +17,18 @@ export function envEmpresa(nombre) {
   if (esPlataforma() || nombre === "WA_GRAPH_VERSION") return servidor();
   return cargadas.get(empresaEnCurso())?.valores[nombre] ?? "";
 }
+
+/** Remitente de los correos: la dirección de la plataforma con el nombre de la automotora («Auto Luna vía Pista <avisos@…>»). */
+export function remitenteEmpresa(mailFrom, nombre) {
+  const m = /^\s*(?:"?([^"<]*?)"?\s*)?<([^<>\s]+@[^<>\s]+)>\s*$/.exec(String(mailFrom || "")) || [];
+  const direccion = m[2] || (/^[^<>\s]+@[^<>\s]+$/.test(String(mailFrom || "").trim()) ? String(mailFrom).trim() : "");
+  const plataforma = (m[1] || "Pista").trim() || "Pista";
+  if (!direccion) return "";
+  const limpio = String(nombre || "").replace(/[<>",;\r\n]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  return `${limpio ? `${limpio} vía ${plataforma}` : plataforma} <${direccion}>`;
+}
+/** Nombre de la automotora de la petición en curso (solo las que no son la primera; la primera usa MAIL_FROM tal cual). */
+export const nombreEmpresaEnCurso = () => (esPlataforma() ? "" : cargadas.get(empresaEnCurso())?.nombre ?? "");
 
 const DIGITOS = /^\d{5,25}$/;
 /** Valida lo que escribe el administrador. Un campo vacío conserva lo ya guardado. */

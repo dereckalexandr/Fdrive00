@@ -13,8 +13,14 @@ async function leerGuardadas(sb: any): Promise<Record<string, string>> {
 /** Deja disponibles las credenciales de la empresa para esta petición. Sin WhatsApp en el plan, no se usa ninguna. */
 export async function cargarConexiones(sb: any) {
   if (conexionesCargadas(sb.empresaId)) return;
-  const conWhatsapp = modulosDe(await planDe(sb), sb.empresaId).includes("whatsapp");
-  recordarConexiones(sb.empresaId, conWhatsapp ? await leerGuardadas(sb) : {});
+  const [plan, n, e] = await Promise.all([
+    planDe(sb),
+    sb.from("config_negocio").select("valor").eq("clave", "sitio_nombre").maybeSingle(),
+    sb.from("empresas").select("nombre").eq("id", sb.empresaId).maybeSingle(),
+  ]);
+  const conWhatsapp = modulosDe(plan, sb.empresaId).includes("whatsapp");
+  // El nombre sirve de remitente de los correos (nunca el de otra empresa: si no hay, queda el de la plataforma).
+  recordarConexiones(sb.empresaId, conWhatsapp ? await leerGuardadas(sb) : {}, String(n.data?.valor || e.data?.nombre || ""));
 }
 
 export type DepsConexiones = { sb: any; json: (b: unknown, s?: number) => Response; audit: (accion: string, detalle: Record<string, unknown>) => Promise<void>; webhook: string };

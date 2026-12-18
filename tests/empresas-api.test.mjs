@@ -66,7 +66,8 @@ test("Las integraciones de la plataforma no se usan en otra empresa, aunque su p
   const v = await api({ action: "ventas", token: sur, op: "leads.save", localId: locales.locales[0].id, datos: { nombre: "Cliente Sur", telefono: "+56912345678", tipo: "venta", fuente: "Sitio web" } });
   assert.ok(v.status < 500, JSON.stringify(v));
   await new Promise((r) => setTimeout(r, 50));
-  assert.equal(correos.length, antes, "ningún correo sale con la identidad de Drive Futuro");
+  for (const c of correos.slice(antes)) assert.match(c.from, /vía Drive Futuro|Sur/, "el remitente lleva el nombre de la empresa, nunca el de la primera");
+  for (const c of correos.slice(antes)) assert.doesNotMatch(c.from, /^Drive Futuro </);
 });
 
 test("Plan y suspensión: se cambian desde el superadministrador y la suspendida pierde el acceso al instante", async () => {
