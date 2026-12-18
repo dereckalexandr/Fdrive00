@@ -3,7 +3,7 @@ import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { iniciarFuncion, api, nuevaIp, loginAdmin, crm, db, meta, manejar } from "./helpers/api-env.mjs";
-import { cifrar, descifrar, validarWhatsapp, olvidarConexiones, remitenteEmpresa } from "../supabase/functions/api/conexiones-core.js";
+import { cifrar, descifrar, validarWhatsapp, olvidarConexiones } from "../supabase/functions/api/conexiones-core.js";
 
 const DF = "df000000-0000-4000-8000-000000000001";
 const DATOS = { token: "EAAtokenPropioDeAutoLuna123456", phoneNumberId: "555000111", wabaId: "777000222", appSecret: "abcdef0123456789abcdef0123456789" };
@@ -93,11 +93,4 @@ test("Si baja a Gratuito o se desconecta, deja de usarse", async () => {
   await crm(admin, "empresas.update", { id: alta.empresa.id, cambios: { plan: "pro" } });
   assert.equal((await crm(luna, "conexiones.quitar")).conectado, false);
   assert.equal((await api({ action: "ventas", token: luna, op: "wa.estado" })).configurado, false);
-});
-
-test("Correo: el remitente lleva el nombre de la automotora y la dirección de la plataforma", () => {
-  assert.equal(remitenteEmpresa("Pista <avisos@pistacrm.com>", "Auto Luna"), "Auto Luna vía Pista <avisos@pistacrm.com>");
-  assert.equal(remitenteEmpresa("avisos@pistacrm.com", "Auto <Luna>, \"S.A.\""), "Auto Luna S.A. vía Pista <avisos@pistacrm.com>");
-  assert.equal(remitenteEmpresa("Pista <avisos@pistacrm.com>", ""), "Pista <avisos@pistacrm.com>");
-  assert.equal(remitenteEmpresa("sin direccion", "Auto Luna"), "");
 });

@@ -34,7 +34,7 @@ test("Cada sitio muestra su catálogo y su nombre, nunca los de otra", async () 
   assert.equal((await publico({ op: "patente", empresa: "autosol", patente: "ABCD12" })).status, 404);
 });
 
-test("Una solicitud del sitio crea el lead en esa automotora y los correos salen con su nombre", async () => {
+test("Una solicitud del sitio crea el lead en esa automotora y no envía correos", async () => {
   const antes = correos.length;
   const id = alta.empresa.id;
   const local = db.tablas.locales.find((l) => l.empresa_id === id).id;
@@ -49,7 +49,7 @@ test("Una solicitud del sitio crea el lead en esa automotora y los correos salen
   assert.equal(db.tablas.leads.filter((l) => l.empresa_id === id).length, 1);
   assert.equal(db.tablas.leads.filter((l) => l.empresa_id !== id && l.empresa_id && l.empresa_id !== DF).length, 0);
   assert.ok(!db.tablas.clientes.some((c) => c.nombre === "Visitante Sol" && c.empresa_id !== id));
-  for (const c of correos.slice(antes)) assert.match(c.from, /^Auto Sol vía Drive Futuro <avisos@prueba\.cl>$/, c.from);
+  assert.equal(correos.length, antes);
 });
 
 test("Empresa suspendida: su sitio deja de existir", async () => {
