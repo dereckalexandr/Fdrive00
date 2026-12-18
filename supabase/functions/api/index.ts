@@ -19,6 +19,7 @@ import { planDe, sinCupo, moduloDeOp, mensajeSinModulo, mensajeFaltaConexion, pl
 import { empresasOp } from "./empresas.ts";
 import { validarLogo } from "./marca-core.js";
 import { cargarConexiones, conexionesOp } from "./conexiones.ts";
+import { origenPermitido } from "./cors-core.js";
 import { conEmpresa, registrarEmpresaActual, EMPRESA_BASE, esEmpresaId } from "./empresa-core.js";
 import {
   ROLES, PERMISO_IDS, permisosDeRol, permisosEfectivos, limpiarExtra,
@@ -746,8 +747,8 @@ async function crmOp(s: Session, body: any): Promise<Response> {
 }
 
 /* ---------- HTTP ---------- */
+// «Access-Control-Allow-Origin» lo pone conCors al final, solo para los orígenes permitidos (cors-core.js).
 const cors = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "content-type, authorization, apikey, x-client-info",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
@@ -771,7 +772,7 @@ async function masterOk(email: unknown, password: unknown) {
   return emailOk && pwOk;
 }
 
-Deno.serve(async (req) => {
+const manejarPeticion = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   // Modo mantenimiento (secreto CONGELADO=1): nada lee ni escribe mientras se traslada la base. Meta y Google reintentan solos los avisos que reciben un 503.
   if (Deno.env.get("CONGELADO") === "1") return json({ error: "mantenimiento" }, 503);
@@ -1082,4 +1083,18 @@ Deno.serve(async (req) => {
     return json({ error: "server_error" }, 500);
   }
   });
-});
+};
+
+/** Deja pasar al navegador solo a las páginas de Pista (y las que se sumen por secreto); las demás reciben la respuesta pero el navegador no se la entrega. */
+async function conCors(req: Request, res: Response): Promise<Response> {
+  const origen = req.headers.get("origin");
+  const h = new Headers(res.headers);
+  h.delete("Access-Control-Allow-Origin");
+  h.append("Vary", "Origin");
+  const ok = !!origen && origenPermitido(origen, Deno.env.get("ORIGENES_PERMITIDOS") ?? "");
+  if (ok) h.set("Access-Control-Allow-Origin", origen!);
+  else if (origen && req.method === "OPTIONS") return new Response("origen no permitido", { status: 403, headers: { Vary: "Origin" } });
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}
+
+Deno.serve(async (req) => conCors(req, await manejarPeticion(req)));
