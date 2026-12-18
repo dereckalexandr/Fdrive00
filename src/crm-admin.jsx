@@ -8,7 +8,7 @@
  */
 import { EmpresasTab, usePerfilAdmin } from "./crm-empresas.jsx";
 import { MarcaConfig } from "./crm-marca.jsx";
-import { WhatsappPropio, CorreoPropio, IaPropia } from "./crm-conexiones.jsx";
+import { WhatsappPropio, CorreoPropio, IaPropia, AdsPropio } from "./crm-conexiones.jsx";
 import { useMarca } from "./marca.js";
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from "react";
 // La gráfica pesa mucho: se carga recién cuando se abre el resumen.
@@ -861,6 +861,7 @@ function ConfigTab() {
       {!perfil.plataforma && <CorreoPropio />}
       {!perfil.plataforma && <WhatsappPropio />}
       {!perfil.plataforma && <IaPropia />}
+      {!perfil.plataforma && <AdsPropio />}
       <AfpYUfConfig />
       <TextoEditor clave="condiciones_cotizacion" titulo="Condiciones en el PDF de la cotización" ayuda="Este texto aparece al final de cada cotización que se entrega al cliente. Redáctalo con tus condiciones comerciales." valor={c.condiciones_cotizacion} onGuardado={ok} onError={mal} />
       <Tarjeta titulo="Alertas del panel de gestión" ayuda="Cuándo el panel del Jefe Local marca un lead como desatendido o detenido.">

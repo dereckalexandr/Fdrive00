@@ -3,7 +3,7 @@ import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { iniciarFuncion, api, nuevaIp, loginAdmin, crm, db, meta, manejar, correos, entorno } from "./helpers/api-env.mjs";
-import { cifrar, descifrar, validarWhatsapp, validarCorreo, validarIa, olvidarConexiones } from "../supabase/functions/api/conexiones-core.js";
+import { cifrar, descifrar, validarWhatsapp, validarCorreo, validarIa, validarAds, olvidarConexiones } from "../supabase/functions/api/conexiones-core.js";
 
 const DF = "df000000-0000-4000-8000-000000000001";
 const DATOS = { token: "EAAtokenPropioDeAutoLuna123456", phoneNumberId: "555000111", wabaId: "777000222", appSecret: "abcdef0123456789abcdef0123456789" };
@@ -144,4 +144,32 @@ test("IA propia: solo en planes que la incluyen, con la clave de la empresa y nu
   assert.equal((await crm(luna, "conexiones.quitar_ia")).ia.conectada, false);
   assert.equal((await api({ action: "ventas", token: luna, op: "wa.bot_estado" })).ia.claveCargada, false);
   delete entorno.ANTHROPIC_API_KEY;
+});
+
+test("Ads propio: cuenta y token de la empresa, leads de Google con su clave y nunca los de la plataforma", async () => {
+  Object.assign(entorno, { META_AD_ACCOUNT_ID: "998877", META_ADS_TOKEN: "EAAplataformaAds0000000000000", GOOGLE_ADS_LEAD_KEY: "clave-de-la-plataforma-g" });
+  await crm(admin, "empresas.update", { id: alta.empresa.id, cambios: { plan: "enterprise" } });
+  olvidarConexiones();
+  assert.equal(validarAds({ cuenta: "abc", token: "EAAtokenLargoDeAdsDePrueba123" }).error, "cuenta_ads_invalida");
+  const estado = () => api({ action: "ventas", token: luna, op: "marketing.ads.estado" });
+  const meta0 = (await estado()).plataformas.find((p) => p.plataforma === "meta");
+  assert.equal(meta0.configurado, false, "no hereda la cuenta de la plataforma");
+  const r = await crm(luna, "conexiones.guardar_ads", { datos: { cuenta: "act_445566", token: "EAAtokenPropioDeAdsLuna0001" } });
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.equal(r.ads.cuenta, "445566");
+  assert.ok(r.ads.claveGoogle.length >= 24);
+  for (const t of [JSON.stringify(db.tablas.kv_store), JSON.stringify(db.tablas.bitacora)]) assert.ok(!t.includes("EAAtokenPropioDeAdsLuna0001"));
+  const antes = meta.llamadas.length;
+  const meta1 = (await estado()).plataformas.find((p) => p.plataforma === "meta");
+  assert.equal(meta1.configurado, true);
+  const usadas = meta.llamadas.slice(antes).filter((l) => l.ruta.includes("act_"));
+  assert.ok(usadas.length > 0 && usadas.every((l) => l.ruta.includes("act_445566") && l.auth === "Bearer EAAtokenPropioDeAdsLuna0001"), JSON.stringify(usadas));
+  // Formularios de Google: solo con la clave de esa empresa.
+  const lead = (clave, empresa) => manejar(new Request(`http://x/api?googleleads=1${empresa ? "&empresa=" + empresa : ""}`, { method: "POST", body: JSON.stringify({ lead_id: "g-luna-1", campaign_id: 1, form_id: 2, google_key: clave, is_test: false, user_column_data: [{ column_id: "FULL_NAME", string_value: "Ana Luna" }, { column_id: "PHONE_NUMBER", string_value: "+56 9 4444 5555" }] }) }));
+  assert.equal((await lead("clave-de-la-plataforma-g", "autoluna")).status, 401);
+  assert.equal((await lead(r.ads.claveGoogle, "")).status, 401);
+  assert.equal((await lead(r.ads.claveGoogle, "autoluna")).status, 200);
+  assert.ok(db.tablas.leads.some((l) => l.empresa_id === alta.empresa.id && l.fuente === "Google Ads"));
+  assert.equal((await crm(luna, "conexiones.quitar_ads")).ads.conectada, false);
+  for (const k of ["META_AD_ACCOUNT_ID", "META_ADS_TOKEN", "GOOGLE_ADS_LEAD_KEY"]) delete entorno[k];
 });

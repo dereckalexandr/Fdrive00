@@ -1,4 +1,4 @@
-import { esPlataforma } from "./empresa-core.js";
+
 // Conexión de Marketing con Meta Ads y Google Ads (etapa «Medir»: solo lectura).
 //
 // El CRM lee de cada plataforma el gasto, alcance, impresiones, clics y resultados de las campañas que se vincularon con una
@@ -18,7 +18,9 @@ import {
   operacionesCrearGoogle, idCampaniaCreada,
 } from "./ads-core.js";
 
-const env = (k: string) => (globalThis as any).Deno.env.get(k) ?? "";
+import { envEmpresa } from "./conexiones-core.js";
+// Las credenciales son de la automotora de la petición: la primera usa los secretos del servidor y las demás, lo que guardaron.
+const env = (k: string) => envEmpresa(k);
 const hoyCL = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Santiago" });
 
 /* ---------------- Meta ---------------- */
@@ -184,7 +186,7 @@ export async function gastoMensual(plataforma: string, desde: string, hasta: str
 }
 
 /* ---------------- Estado y lista ---------------- */
-export const configurado = (plataforma: string) => !esPlataforma() ? false : (plataforma === "meta" ? metaAdsConfigurado() : plataforma === "google" ? googleAdsConfigurado() : false);
+export const configurado = (plataforma: string) => (plataforma === "meta" ? metaAdsConfigurado() : plataforma === "google" ? googleAdsConfigurado() : false);
 
 /** ¿Conecta de verdad? Pide el nombre y la moneda de la cuenta (una llamada barata). Nunca lanza. */
 export async function estadoConexion(plataforma: string) {

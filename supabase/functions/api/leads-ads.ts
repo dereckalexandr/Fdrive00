@@ -16,7 +16,10 @@ import { ETAPAS_CERRADAS } from "./ventas-core.js";
 import { enviarAviso, enSegundoPlano, correoActivo } from "./correo.ts";
 import { bienvenidaLead } from "./wa-bienvenida.ts";
 
-const env = (k: string) => (globalThis as any).Deno.env.get(k) ?? "";
+import { envEmpresa } from "./conexiones-core.js";
+import { esPlataforma } from "./empresa-core.js";
+// Las credenciales son de la automotora de la petición: la primera usa los secretos del servidor y las demás, lo que guardaron.
+const env = (k: string) => envEmpresa(k);
 const SISTEMA = (plataforma: string) => ({ tipo: "sistema", nombre: plataforma === "meta" ? "Meta Ads" : "Google Ads" });
 const nombrePlataforma = (p: string) => (p === "meta" ? "Meta (Facebook e Instagram)" : "Google Ads");
 const tokenLeads = () => env("META_LEADS_TOKEN") || env("META_ADS_TOKEN") || env("WA_TOKEN");
@@ -180,6 +183,9 @@ export async function reintentarLead(d: DepsWebhook, plataforma: string, id: str
 export async function estadoLeadsAds(sb: any, local: string | null) {
   const base = String(env("SUPABASE_URL") || "").replace(/\/$/, "");
   const url = `${base}/functions/v1/api`;
+  // Las demás automotoras tienen su propia dirección (lleva su código); la de la primera no cambia.
+  let sufijo = "";
+  if (!esPlataforma()) { const e = await sb.from("empresas").select("codigo").eq("id", sb.empresaId).maybeSingle(); sufijo = `&empresa=${e.data?.codigo ?? ""}`; }
   const desde = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const { data: leads } = await sb.from("leads").select("id, fuente, campania_id, creado_en, local_id");
   const recientes = (leads ?? []).filter((l: any) => (l.fuente === FUENTE_META || l.fuente === FUENTE_GOOGLE) && l.creado_en >= desde && (!local || l.local_id === local));
@@ -187,8 +193,8 @@ export async function estadoLeadsAds(sb: any, local: string | null) {
   const lista: any[] = [];
   for (const f of fallos ?? []) { try { const r = JSON.parse(f.value); delete r.aviso; lista.push(r); } catch { /* registro dañado */ } }
   return {
-    meta: { listo: leadsMetaConfigurado(), url: `${url}?whatsapp=1`, leads30: recientes.filter((l: any) => l.fuente === FUENTE_META).length },
-    google: { listo: leadsGoogleConfigurado(), url: `${url}?googleleads=1`, leads30: recientes.filter((l: any) => l.fuente === FUENTE_GOOGLE).length },
+    meta: { listo: leadsMetaConfigurado(), url: `${url}?whatsapp=1${sufijo}`, leads30: recientes.filter((l: any) => l.fuente === FUENTE_META).length },
+    google: { listo: leadsGoogleConfigurado(), url: `${url}?googleleads=1${sufijo}`, leads30: recientes.filter((l: any) => l.fuente === FUENTE_GOOGLE).length },
     fallos: lista.sort((a, b) => String(b.en).localeCompare(String(a.en))).slice(0, 20),
   };
 }

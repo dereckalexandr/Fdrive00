@@ -9,12 +9,60 @@ const ERRORES = {
   clave_correo_invalida: "La clave de Resend debe empezar con «re_».",
   remitente_invalido: "Escribe el remitente como «Nombre <avisos@tudominio.cl>» o solo la dirección.",
   dominio_de_la_plataforma: "El remitente debe ser de TU dominio, ya verificado en tu cuenta de Resend. No se puede usar el de Pista.",
+  cuenta_ads_invalida: "El identificador de la cuenta publicitaria son solo dígitos (puede llevar «act_» delante).",
   clave_ia_invalida: "La clave de Anthropic debe empezar con «sk-ant-».",
   plan_sin_modulo: "Tu plan no incluye este módulo.",
 };
 const INPUT = "mt-1 w-full border border-stone-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-amber-500";
 const BTN = "px-3 py-1.5 text-sm border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-50";
 const VACIO = { token: "", phoneNumberId: "", wabaId: "", appSecret: "" };
+
+/** Meta Ads: cuenta publicitaria y token propios (solo lectura) para ver el gasto y recibir los formularios de anuncios. */
+export function AdsPropio() {
+  const [estado, setEstado] = useState(null);
+  const [f, setF] = useState({ cuenta: "", token: "", tokenLeads: "" });
+  const [msg, setMsg] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const correr = useCallback(async (op, params, exito) => {
+    setOcupado(true); setMsg("");
+    try { setEstado(await window.auth.crm(op, params)); if (exito) { setF({ cuenta: "", token: "", tokenLeads: "" }); setMsg(exito); } }
+    catch (e) { setMsg(ERRORES[e && e.message] || (e && e.detalle) || "No se pudo completar. Inténtalo de nuevo."); }
+    setOcupado(false);
+  }, []);
+  useEffect(() => { correr("conexiones.get", {}); }, [correr]);
+  if (estado && !estado.adsDisponible) return null;
+  const a = estado && estado.ads;
+  return (
+    <div className="bg-white border border-stone-200 p-5 flex flex-col gap-3">
+      <div>
+        <h3 className="font-serif text-lg text-stone-900">Tus anuncios (Meta)</h3>
+        <p className="text-xs text-stone-500">Con la cuenta publicitaria de tu automotora Pista lee el gasto de tus campañas (solo lectura) y recibe los formularios de anuncios como leads. Las claves se guardan cifradas.</p>
+      </div>
+      {!a ? <p className="text-sm text-stone-500">{msg || "Cargando…"}</p> : (
+        <>
+          <p className={`text-sm ${a.conectada ? "text-emerald-700" : "text-stone-600"}`}>{a.conectada ? `✓ Cuenta ${a.cuenta} conectada` : "Sin conectar"}</p>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="text-sm text-stone-700">Identificador de la cuenta publicitaria
+              <input type="text" autoComplete="off" value={f.cuenta} onChange={(e) => setF({ ...f, cuenta: e.target.value })} placeholder={a.cuenta || "act_123456789"} className={INPUT} />
+            </label>
+            <label className="text-sm text-stone-700">Token de acceso (ads_read)
+              <input type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} placeholder={a.tieneToken ? "guardado (escribe para cambiarlo)" : ""} className={INPUT} />
+            </label>
+            <label className="text-sm text-stone-700 md:col-span-2">Token para formularios de anuncios (opcional; si no, se usa el de arriba)
+              <input type="password" autoComplete="off" value={f.tokenLeads} onChange={(e) => setF({ ...f, tokenLeads: e.target.value })} placeholder={a.tieneTokenLeads ? "guardado (escribe para cambiarlo)" : ""} className={INPUT} />
+            </label>
+          </div>
+          {a.claveGoogle && <p className="text-xs text-stone-600">Clave para los formularios de Google Ads: <span className="font-mono break-all select-all">{a.claveGoogle}</span> (la dirección a usar está en Marketing → Leads).</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className={BTN} disabled={ocupado || (!f.cuenta.trim() && !f.token.trim() && !f.tokenLeads.trim())} onClick={() => correr("conexiones.guardar_ads", { datos: f }, "Guardado.")}>Guardar</button>
+            {a.conectada && <button type="button" className={BTN} disabled={ocupado} onClick={() => window.confirm("¿Desconectar Meta Ads? Se borran las claves guardadas.") && correr("conexiones.quitar_ads", {}, "Desconectado.")}>Desconectar</button>}
+            {msg && <span className="text-xs text-stone-600">{msg}</span>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** Asistente con IA: la clave de Anthropic es de la automotora y el uso se cobra a su cuenta. */
 export function IaPropia() {

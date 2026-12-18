@@ -5,7 +5,8 @@ import { esPlataforma, empresaEnCurso } from "./empresa-core.js";
 export const CAMPOS_WHATSAPP = ["WA_TOKEN", "WA_PHONE_NUMBER_ID", "WA_WABA_ID", "WA_APP_SECRET", "WA_VERIFY_TOKEN"];
 export const CAMPOS_CORREO = ["RESEND_API_KEY", "MAIL_FROM"];
 export const CAMPOS_IA = ["ANTHROPIC_API_KEY"];
-export const CAMPOS_TODOS = [...CAMPOS_WHATSAPP, ...CAMPOS_CORREO, ...CAMPOS_IA];
+export const CAMPOS_ADS = ["META_AD_ACCOUNT_ID", "META_ADS_TOKEN", "META_LEADS_TOKEN", "GOOGLE_ADS_LEAD_KEY"];
+export const CAMPOS_TODOS = [...CAMPOS_WHATSAPP, ...CAMPOS_CORREO, ...CAMPOS_IA, ...CAMPOS_ADS];
 export const CLAVE_CONEXIONES = "empresa::conexiones";
 
 const cargadas = new Map(); // empresaId → { at, valores }
@@ -17,7 +18,7 @@ export const olvidarConexiones = () => cargadas.clear();
 export function envEmpresa(nombre) {
   const servidor = () => globalThis.Deno?.env.get(nombre) ?? "";
   // La versión de la API de Meta es de la plataforma y no es un secreto.
-  if (esPlataforma() || nombre === "WA_GRAPH_VERSION") return servidor();
+  if (esPlataforma() || nombre === "WA_GRAPH_VERSION" || nombre === "SUPABASE_URL") return servidor();
   return cargadas.get(empresaEnCurso())?.valores[nombre] ?? "";
 }
 
@@ -44,6 +45,19 @@ export function validarIa(d, previo = {}) {
   const clave = String((d || {}).apiKey ?? "").trim() || previo.ANTHROPIC_API_KEY || "";
   if (!/^sk-ant-[A-Za-z0-9_-]{20,300}$/.test(clave)) return { ok: false, error: "clave_ia_invalida" };
   return { ok: true, value: { ANTHROPIC_API_KEY: clave } };
+}
+
+/** Meta Ads de la automotora: su cuenta publicitaria (solo lectura) y, si quiere, un token propio para leer los formularios de anuncios. */
+export function validarAds(d, previo = {}) {
+  const x = d || {};
+  const t = (k) => String(x[k] ?? "").trim();
+  const cuenta = (t("cuenta") || previo.META_AD_ACCOUNT_ID || "").replace(/^act_/i, "");
+  const token = t("token") || previo.META_ADS_TOKEN || "";
+  const leads = t("tokenLeads") || previo.META_LEADS_TOKEN || "";
+  if (!/^\d{5,25}$/.test(cuenta)) return { ok: false, error: "cuenta_ads_invalida" };
+  if (!/^[A-Za-z0-9_|.-]{20,600}$/.test(token)) return { ok: false, error: "token_invalido" };
+  if (leads && !/^[A-Za-z0-9_|.-]{20,600}$/.test(leads)) return { ok: false, error: "token_invalido" };
+  return { ok: true, value: { META_AD_ACCOUNT_ID: cuenta, META_ADS_TOKEN: token, ...(leads ? { META_LEADS_TOKEN: leads } : {}) } };
 }
 
 const DIGITOS = /^\d{5,25}$/;

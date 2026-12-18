@@ -742,8 +742,9 @@ Deno.serve(async (req) => {
         await cargarConexiones(sb);
         const [plan, e] = await Promise.all([planDe(sb), sb.from("empresas").select("codigo").eq("id", emp).maybeSingle()]);
         const sitio = String(Deno.env.get("APP_URL") || "").replace(/[/]+$/, "") + "/a/" + String(e.data?.codigo ?? "");
+        const conAds = modulosDe(plan, emp).includes("ads");
         const ia = modulosDe(plan, emp).includes("ia") ? { claude: llamarClaude, claveCargada: claudeConfigurado, modelo: modeloClaude(), urlSitio: sitio } : undefined;
-        return await webhookWhatsapp(req, { ...deps, ...(ia ? { ia } : {}) });
+        return await webhookWhatsapp(req, { ...deps, ...(ia ? { ia } : {}), ...(conAds ? { pagina: (payload: any) => avisoPaginaMeta(deps, payload) } : {}) });
       });
       return await webhookWhatsapp(req, { ...deps, pagina: (payload: any) => avisoPaginaMeta(deps, payload), ia: { claude: llamarClaude, claveCargada: claudeConfigurado, modelo: modeloClaude(), urlSitio: String(Deno.env.get("SITIO_URL") || "https://fdrive02.vercel.app").replace(/[/]+$/, "") } }); }
     catch (e) { console.error("whatsapp:", e); return new Response("error", { status: 500 }); }
@@ -755,7 +756,13 @@ Deno.serve(async (req) => {
   }
   // Formularios de Google Ads: .../functions/v1/api?googleleads=1. Se autentican con la clave del formulario (GOOGLE_ADS_LEAD_KEY), no con sesión.
   if (new URL(req.url).searchParams.has("googleleads")) {
-    try { return await webhookLeadsGoogle(req, { sb, audit, rolePermOverrides }); }
+    try {
+      const emp = await empresaDelIngreso(new URL(req.url).searchParams.get("empresa"));
+      if (!emp) return new Response("not found", { status: 404 });
+      const deps = { sb, audit, rolePermOverrides };
+      if (emp === EMPRESA_BASE) return await webhookLeadsGoogle(req, deps);
+      return await alcance.run(emp, async () => { await cargarConexiones(sb); return await webhookLeadsGoogle(req, deps); });
+    }
     catch (e) { console.error("googleleads:", e); return new Response("error", { status: 500 }); }
   }
   // Chequeo de salud para monitores externos (UptimeRobot y similares): responde 200 solo si la base contesta. No devuelve datos.
