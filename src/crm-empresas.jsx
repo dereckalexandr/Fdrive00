@@ -33,7 +33,7 @@ function Credenciales({ datos, onCerrar }) {
   return (
     <div className="border border-amber-300 bg-amber-50 p-4 text-sm text-stone-800 flex flex-col gap-2">
       <p className="font-medium">Anota estos datos ahora: no se vuelven a mostrar.</p>
-      <p>Código de empresa: <span className="font-mono">{datos.codigo}</span></p>
+      <p>Código de automotora para ingresar: <span className="font-mono select-all">{datos.codigo_ingreso}</span></p>
       <p>Correo del administrador: <span className="font-mono">{datos.email}</span></p>
       <p>Clave: <span className="font-mono select-all">{datos.clave}</span></p>
       <p>Código de recuperación: <span className="font-mono select-all">{datos.recuperacion}</span></p>
@@ -64,7 +64,7 @@ export function EmpresasTab() {
     ev.preventDefault();
     hacer(async () => {
       const r = await crm("empresas.create", { datos: nueva });
-      setEntrega({ codigo: r.empresa.codigo, ...r.admin });
+      setEntrega({ codigo_ingreso: r.codigo_ingreso, ...r.admin });
       setNueva(VACIO);
     });
   };
@@ -75,7 +75,11 @@ export function EmpresasTab() {
   const nuevaClave = (e) => {
     const email = window.prompt(`Correo del administrador de ${e.nombre}. Se genera una clave nueva y la anterior deja de servir.`);
     if (!email) return;
-    hacer(async () => { const r = await crm("empresas.nueva_clave", { id: e.id, email }); setEntrega({ codigo: e.codigo, ...r.admin }); });
+    hacer(async () => { const r = await crm("empresas.nueva_clave", { id: e.id, email }); setEntrega({ codigo_ingreso: e.codigo_ingreso, ...r.admin }); });
+  };
+  const nuevoCodigo = (e) => {
+    if (!window.confirm(`¿Generar un código de ingreso nuevo para ${e.nombre}? El actual deja de servir y su equipo tendrá que usar el nuevo. Las sesiones abiertas no se cierran.`)) return;
+    hacer(() => crm("empresas.nuevo_codigo", { id: e.id }));
   };
   const quitar2fa = (e) => {
     if (!window.confirm(`¿Quitar el segundo factor del administrador de ${e.nombre}? Hazlo solo si perdió su teléfono y sus códigos de respaldo, y tras confirmar que es esa persona. Podrá volver a activarlo.`)) return;
@@ -96,6 +100,7 @@ export function EmpresasTab() {
               <li key={e.id} className="py-3 flex flex-wrap items-center gap-3 text-sm">
                 <div className="min-w-[12rem] flex-1">
                   <p className="text-stone-900 font-medium">{e.nombre} <span className="font-mono text-xs text-stone-400">{e.codigo}</span></p>
+                  <p className="text-xs text-stone-500">Código para ingresar: <span className="font-mono text-stone-800 select-all">{e.codigo_ingreso || "—"}</span></p>
                   <p className="text-xs text-stone-500">{contar(e.uso.locales, "local", "locales")} · {contar(e.uso.usuarios, "usuario", "usuarios")} · {contar(e.uso.vehiculos, "vehículo", "vehículos")}</p>
                 </div>
                 <select aria-label={`Plan de ${e.nombre}`} className={INPUT} value={e.plan} disabled={e.base || ocupado} onChange={(ev) => cambiar(e, { plan: ev.target.value })}>
@@ -106,6 +111,7 @@ export function EmpresasTab() {
                 </select>
                 {!e.base && <button type="button" className={BTN} disabled={ocupado} onClick={() => nuevaClave(e)}>Nueva clave</button>}
                 {!e.base && <button type="button" className={BTN} disabled={ocupado} onClick={() => quitar2fa(e)}>Quitar 2FA</button>}
+                <button type="button" className={BTN} disabled={ocupado} onClick={() => nuevoCodigo(e)}>Nuevo código de ingreso</button>
               </li>
             ))}
           </ul>

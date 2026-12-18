@@ -77,7 +77,7 @@ function patronARegex(patron, insensible) {
 }
 
 export function crearBaseFalsa() {
-  const tablas = { empresas: [{ id: EMPRESA_INICIAL, codigo: "drivefuturo", nombre: "Drive Futuro", plan: "enterprise", estado: "activa" }], usuarios: [], locales: [], roles_permisos: [], bitacora: [], config_negocio: [], kv_store: [], vehiculos: [], clientes: [], leads: [], lead_eventos: [], tareas: [], cotizaciones: [], reservas: [], cierres: [], avisos: [], tasaciones: [], inspecciones: [], validaciones: [], validacion_docs: [], anuncios: [], anuncio_portales: [], campanias: [], publicaciones_rrss: [], material_vehiculo: [], compras: [], consignaciones: [], cierre_pagos: [], compra_pagos: [], cuentas_empresa: [], fin_movimientos: [], fin_saldos: [], fin_trabajadores: [], fin_nominas: [], prospectos: [], wa_conversaciones: [], wa_mensajes: [], patentes_consultadas: [], alertas_leads: [] };
+  const tablas = { empresas: [{ id: EMPRESA_INICIAL, codigo: "drivefuturo", codigo_ingreso: CODIGO_INGRESO_DF, nombre: "Drive Futuro", plan: "enterprise", estado: "activa" }], usuarios: [], locales: [], roles_permisos: [], bitacora: [], config_negocio: [], kv_store: [], vehiculos: [], clientes: [], leads: [], lead_eventos: [], tareas: [], cotizaciones: [], reservas: [], cierres: [], avisos: [], tasaciones: [], inspecciones: [], validaciones: [], validacion_docs: [], anuncios: [], anuncio_portales: [], campanias: [], publicaciones_rrss: [], material_vehiculo: [], compras: [], consignaciones: [], cierre_pagos: [], compra_pagos: [], cuentas_empresa: [], fin_movimientos: [], fin_saldos: [], fin_trabajadores: [], fin_nominas: [], prospectos: [], wa_conversaciones: [], wa_mensajes: [], patentes_consultadas: [], alertas_leads: [] };
   const consultas = [];
 
   function builder(nombre) {
@@ -272,7 +272,7 @@ export const iniciarFuncion = async () => {
   };
   const core = pathToFileURL(resolve("supabase/functions/api/crm-core.js")).href;
   let src = readFileSync("supabase/functions/api/index.ts", "utf8");
-  src = src.replace("npm:@supabase/supabase-js@2", pathToFileURL(fake).href).replace("./crm-core.js", core).replace("./ventas.ts", pathToFileURL(resolve("supabase/functions/api/ventas.ts")).href).replace("./publico.ts", pathToFileURL(resolve("supabase/functions/api/publico.ts")).href).replace("./alertas.ts", pathToFileURL(resolve("supabase/functions/api/alertas.ts")).href).replace("./patentes-core.js", pathToFileURL(resolve("supabase/functions/api/patentes-core.js")).href).replace("./whatsapp.ts", pathToFileURL(resolve("supabase/functions/api/whatsapp.ts")).href).replace("./ads.ts", pathToFileURL(resolve("supabase/functions/api/ads.ts")).href).replace("./leads-ads.ts", pathToFileURL(resolve("supabase/functions/api/leads-ads.ts")).href).replace("./catalogo.ts", pathToFileURL(resolve("supabase/functions/api/catalogo.ts")).href).replace("./archivos.ts", pathToFileURL(resolve("supabase/functions/api/archivos.ts")).href).replace("./archivos-core.js", pathToFileURL(resolve("supabase/functions/api/archivos-core.js")).href).replace("./conexiones.ts", pathToFileURL(resolve("supabase/functions/api/conexiones.ts")).href).replace("./cors-core.js", pathToFileURL(resolve("supabase/functions/api/cors-core.js")).href).replace("./mfa.ts", pathToFileURL(resolve("supabase/functions/api/mfa.ts")).href).replace("./marca-core.js", pathToFileURL(resolve("supabase/functions/api/marca-core.js")).href).replace("./empresas.ts", pathToFileURL(resolve("supabase/functions/api/empresas.ts")).href).replace("./planes-core.js", pathToFileURL(resolve("supabase/functions/api/planes-core.js")).href).replace("./empresa-core.js", pathToFileURL(resolve("supabase/functions/api/empresa-core.js")).href).replace("./claude.ts", pathToFileURL(fakeClaude).href);
+  src = src.replace("npm:@supabase/supabase-js@2", pathToFileURL(fake).href).replace("./crm-core.js", core).replace("./ventas.ts", pathToFileURL(resolve("supabase/functions/api/ventas.ts")).href).replace("./publico.ts", pathToFileURL(resolve("supabase/functions/api/publico.ts")).href).replace("./alertas.ts", pathToFileURL(resolve("supabase/functions/api/alertas.ts")).href).replace("./patentes-core.js", pathToFileURL(resolve("supabase/functions/api/patentes-core.js")).href).replace("./whatsapp.ts", pathToFileURL(resolve("supabase/functions/api/whatsapp.ts")).href).replace("./ads.ts", pathToFileURL(resolve("supabase/functions/api/ads.ts")).href).replace("./leads-ads.ts", pathToFileURL(resolve("supabase/functions/api/leads-ads.ts")).href).replace("./catalogo.ts", pathToFileURL(resolve("supabase/functions/api/catalogo.ts")).href).replace("./archivos.ts", pathToFileURL(resolve("supabase/functions/api/archivos.ts")).href).replace("./archivos-core.js", pathToFileURL(resolve("supabase/functions/api/archivos-core.js")).href).replace("./conexiones.ts", pathToFileURL(resolve("supabase/functions/api/conexiones.ts")).href).replace("./cors-core.js", pathToFileURL(resolve("supabase/functions/api/cors-core.js")).href).replace("./empresas-core.js", pathToFileURL(resolve("supabase/functions/api/empresas-core.js")).href).replace("./mfa.ts", pathToFileURL(resolve("supabase/functions/api/mfa.ts")).href).replace("./marca-core.js", pathToFileURL(resolve("supabase/functions/api/marca-core.js")).href).replace("./empresas.ts", pathToFileURL(resolve("supabase/functions/api/empresas.ts")).href).replace("./planes-core.js", pathToFileURL(resolve("supabase/functions/api/planes-core.js")).href).replace("./empresa-core.js", pathToFileURL(resolve("supabase/functions/api/empresa-core.js")).href).replace("./claude.ts", pathToFileURL(fakeClaude).href);
   const archivo = join(dir, "index.mts");
   writeFileSync(archivo, src);
   globalThis.__baseFalsa = db;
@@ -411,7 +411,24 @@ export const prepararFuncion = () => before(iniciarFuncion);
 /** Atiende una petición HTTP tal cual la recibiría la función (lo usa el entorno de demostración). */
 export const manejar = (req) => handler(req);
 
+/** Código de ingreso (6 dígitos) de la primera empresa en las pruebas. */
+export const CODIGO_INGRESO_DF = "482913";
+const ACCIONES_DE_INGRESO = new Set(["adminStatus", "adminLogin", "adminRecoverCheck", "adminReset", "userLogin"]);
+/** En las acciones de ingreso, `empresa` puede venir como el código de texto (como se escribía antes) y aquí se traduce al de 6 dígitos; sin `empresa` = la primera. */
+function conCodigoIngreso(body) {
+  if (!ACCIONES_DE_INGRESO.has(body?.action) || /^\d{6}$/.test(String(body.empresa ?? ""))) return body;
+  if (body.empresa === undefined || body.empresa === "") return { ...body, empresa: CODIGO_INGRESO_DF };
+  const fila = (globalThis.__baseFalsa?.tablas?.empresas ?? []).find((e) => e.codigo === String(body.empresa).trim().toLowerCase());
+  if (!fila) return body;
+  // Las empresas que las pruebas insertan a mano reciben un código de ingreso propio la primera vez que se usan.
+  if (!fila.codigo_ingreso) fila.codigo_ingreso = String(500000 + (globalThis.__codigosAsignados = (globalThis.__codigosAsignados || 0) + 1));
+  return { ...body, empresa: fila.codigo_ingreso };
+}
 export async function api(body) {
+  return apiCrudo(conCodigoIngreso(body));
+}
+/** Igual que api() pero sin traducir el código de empresa: lo que escribiría una persona. */
+export async function apiCrudo(body) {
   const ip = `10.0.0.${IP.n}`;
   const res = await handler(new Request("http://x/api", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify(body) }));
   return { status: res.status, ...(await res.json()) };

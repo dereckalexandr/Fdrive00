@@ -3,13 +3,13 @@
 // Levanta la función real contra una base falsa en memoria, con datos de ejemplo, y abre la interfaz apuntando a ella.
 // Nada de esto toca Supabase. Uso:  node scripts/dev-demo.mjs   y abrir http://127.0.0.1:5199
 //
-// Accesos de demostración (clave de todos: Prueba12345):
+// Accesos de demostración (código de automotora 482913; clave de todos: Prueba12345):
 //   Administrador (cuenta maestra): admin@prueba.cl / MaestraSegura123
 //   Jefe Local 12.345.678-5 · Ejecutivo 6.000.000-K · Tasador 5.555.555-9 · Inspector 12.000.000-4
 //   Validador 13.000.000-2 · Anunciante 14.000.000-0 · Marketing 10.000.013-K
 import { createServer as crearHttp } from "node:http";
 import { createHmac } from "node:crypto";
-import { iniciarFuncion, api, nuevaIp, loginAdmin, crm, manejar, db, boostr, ads, entorno, ADMIN_EMAIL, ADMIN_PW } from "../tests/helpers/api-env.mjs";
+import { iniciarFuncion, api, nuevaIp, loginAdmin, crm, manejar, db, boostr, ads, entorno, ADMIN_EMAIL, ADMIN_PW, CODIGO_INGRESO_DF } from "../tests/helpers/api-env.mjs";
 
 const CLAVE = "Prueba12345";
 const PUERTO_API = 54321;
@@ -184,4 +184,4 @@ process.env.VITE_SUPABASE_ANON_KEY = "demo";
 const { createServer } = await import("vite");
 const vite = await createServer({ server: { port: PUERTO_WEB, host: "127.0.0.1", strictPort: true } });
 await vite.listen();
-console.log(`\nDemostración lista: http://127.0.0.1:${PUERTO_WEB}\nAdministrador: ${ADMIN_EMAIL} / ${ADMIN_PW}\nPersonas: RUT de arriba con la clave ${CLAVE}\n`);
+console.log(`\nDemostración lista: http://127.0.0.1:${PUERTO_WEB}\nAdministrador: ${ADMIN_EMAIL} / ${ADMIN_PW}\nCódigo de automotora: ${CODIGO_INGRESO_DF}\nPersonas: RUT de arriba con la clave ${CLAVE}\n`);

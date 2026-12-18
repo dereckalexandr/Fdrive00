@@ -4,6 +4,14 @@ import { PLANES } from "./planes-core.js";
 export const ESTADOS_EMPRESA = ["prueba", "activa", "suspendida"];
 export const CODIGO_EMPRESA = /^[a-z0-9][a-z0-9_-]{1,39}$/;
 
+/** Código de ingreso de una automotora: 6 dígitos aleatorios (100000–999999), sin ceros a la izquierda. */
+export const CODIGO_INGRESO = /^[1-9][0-9]{5}$/;
+export function generarCodigoIngreso() {
+  // Rechazo de los valores que sesgarían el reparto (2^32 no es múltiplo de 900000).
+  const lim = 4294967296 - (4294967296 % 900000);
+  for (;;) { const n = crypto.getRandomValues(new Uint32Array(1))[0]; if (n < lim) return String(100000 + (n % 900000)); }
+}
+
 const texto = (v, max) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 
 export function validarAltaEmpresa(d) {

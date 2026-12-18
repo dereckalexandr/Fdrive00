@@ -1,7 +1,7 @@
 // Panel de superadministrador (Fase 5): alta de automotoras, plan y estado, y clave de su administrador.
 // Solo lo usa la cuenta maestra desde Drive Futuro (index.ts lo comprueba antes de llamar aquí).
 // «empresas» es una tabla global; lo de cada automotora se lee y escribe DENTRO de su alcance (h.enEmpresa), nunca con un cliente sin acotar.
-import { validarAltaEmpresa, validarCambioEmpresa } from "./empresas-core.js";
+import { validarAltaEmpresa, validarCambioEmpresa, generarCodigoIngreso } from "./empresas-core.js";
 import { claveProvisoria } from "./crm-core.js";
 
 export type HerramientasEmpresas = {
@@ -21,9 +21,20 @@ const nuevaClave = () => claveProvisoria(crypto.getRandomValues(new Uint8Array(1
 
 export async function empresasOp(h: HerramientasEmpresas, op: string, body: any): Promise<Response> {
   const { sb, json } = h;
+  // Código de ingreso aleatorio y único: si choca con otro (rarísimo) se sortea de nuevo.
+  const codigoLibre = async (): Promise<string> => {
+    for (let i = 0; i < 20; i++) {
+      const c = generarCodigoIngreso();
+      const r = await sb.from("empresas").select("id").eq("codigo_ingreso", c).maybeSingle();
+      if (r.error) throw r.error;
+      if (!r.data) return c;
+    }
+    throw new Error("sin código de ingreso libre");
+  };
+  const insertarConCodigoIngreso = async (fila: Record<string, unknown>) => sb.from("empresas").insert({ ...fila, codigo_ingreso: await codigoLibre() }).select().single();
 
   if (op === "empresas.list") {
-    const { data, error } = await sb.from("empresas").select("id, codigo, nombre, plan, estado, creado_en").order("creado_en");
+    const { data, error } = await sb.from("empresas").select("id, codigo, codigo_ingreso, nombre, plan, estado, creado_en").order("creado_en");
     if (error) throw error;
     const contar = async (tabla: string) => {
       const r = await sb.from(tabla).select("id", { count: "exact", head: true }).eq("activo", true);
@@ -43,7 +54,7 @@ export async function empresasOp(h: HerramientasEmpresas, op: string, body: any)
     const ya = await sb.from("empresas").select("id").eq("codigo", d.codigo).maybeSingle();
     if (ya.error) throw ya.error;
     if (ya.data) return json({ error: "codigo_en_uso" }, 409);
-    const alta = await sb.from("empresas").insert({ codigo: d.codigo, nombre: d.nombre, plan: d.plan, estado: d.estado }).select().single();
+    const alta = await insertarConCodigoIngreso({ codigo: d.codigo, nombre: d.nombre, plan: d.plan, estado: d.estado });
     if (alta.error) return alta.error.code === "23505" ? json({ error: "codigo_en_uso" }, 409) : json({ error: "server_error" }, 500);
     const id = alta.data.id as string;
     const clave = nuevaClave();
@@ -64,7 +75,7 @@ export async function empresasOp(h: HerramientasEmpresas, op: string, body: any)
     }
     await h.audit("empresa.crear", id, { codigo: d.codigo, nombre: d.nombre, plan: d.plan });
     // La clave y el código de recuperación se muestran una sola vez.
-    return json({ empresa: alta.data, admin: { email: d.adminEmail, clave, recuperacion } });
+    return json({ empresa: alta.data, codigo_ingreso: alta.data.codigo_ingreso, admin: { email: d.adminEmail, clave, recuperacion } });
   }
 
   const id = String(body.id ?? "");
@@ -82,6 +93,19 @@ export async function empresasOp(h: HerramientasEmpresas, op: string, body: any)
     h.olvidar();
     await h.audit("empresa.editar", id, { codigo: actual.data.codigo, ...v.value });
     return json({ empresa: r.data });
+  }
+
+  // Cambia el código de ingreso (se filtró o se quiere renovar). Las sesiones abiertas siguen; las personas usan el nuevo desde ahora.
+  if (op === "empresas.nuevo_codigo") {
+    const id = String(body.id ?? "");
+    const actual = await sb.from("empresas").select("id, codigo").eq("id", id).maybeSingle();
+    if (actual.error) throw actual.error;
+    if (!actual.data) return json({ error: "no_existe" }, 404);
+    const codigo_ingreso = await codigoLibre();
+    const r = await sb.from("empresas").update({ codigo_ingreso }).eq("id", id);
+    if (r.error) throw r.error;
+    await h.audit("empresa.nuevo_codigo", id, { codigo: actual.data.codigo });
+    return json({ codigo_ingreso });
   }
 
   // Si el administrador de una automotora pierde su teléfono y sus códigos de respaldo, la cuenta maestra le quita el segundo factor.

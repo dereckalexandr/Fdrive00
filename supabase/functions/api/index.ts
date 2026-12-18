@@ -20,6 +20,7 @@ import { empresasOp } from "./empresas.ts";
 import { validarLogo } from "./marca-core.js";
 import { cargarConexiones, conexionesOp } from "./conexiones.ts";
 import { origenPermitido } from "./cors-core.js";
+import { CODIGO_INGRESO } from "./empresas-core.js";
 import { mfaActivo, mfaOp, comprobarSegundoFactor, quitarMfa } from "./mfa.ts";
 import { conEmpresa, registrarEmpresaActual, EMPRESA_BASE, esEmpresaId } from "./empresa-core.js";
 import {
@@ -113,6 +114,14 @@ async function empresaDelIngreso(valor: unknown): Promise<string | null> {
   const codigo = typeof valor === "string" && valor.trim() ? valor.trim().toLowerCase().slice(0, 40) : CODIGO_BASE;
   if (codigo === CODIGO_BASE) return EMPRESA_BASE;
   return /^[a-z0-9][a-z0-9_-]{1,39}$/.test(codigo) ? await empresaPorCodigo(codigo) : null;
+}
+/** Ingreso: la automotora se identifica con su código de 6 dígitos (obligatorio). Código inexistente o empresa suspendida = null. */
+async function empresaDelLogin(valor: unknown): Promise<string | null> {
+  const codigo = typeof valor === "string" || typeof valor === "number" ? String(valor).trim() : "";
+  if (!CODIGO_INGRESO.test(codigo)) return null;
+  const { data, error } = await sbBase.from("empresas").select("id, estado").eq("codigo_ingreso", codigo).maybeSingle();
+  if (error) throw error;
+  return data && data.estado !== "suspendida" ? (data.id as string) : null;
 }
 const SESSION_SECRET = Deno.env.get("SESSION_SECRET") ?? "";
 const ADMIN_EMAIL = (Deno.env.get("ADMIN_EMAIL") ?? "").trim().toLowerCase();
@@ -902,13 +911,13 @@ const manejarPeticion = async (req: Request): Promise<Response> => {
       return sesion0 ? json(await marcaDeEmpresa()) : json({ error: "unauthorized" }, 401);
     }
     if (action === "adminStatus") {
-      const emp = await empresaDelIngreso(body.empresa);
+      const emp = await empresaDelLogin(body.empresa);
       return json({ hasExtra: emp ? !!(await alcance.run(emp, () => adminAuthRecord())) : false });
     }
 
     if (action === "adminLogin") {
       const { email, password } = body;
-      const emp = await empresaDelIngreso(body.empresa);
+      const emp = await empresaDelLogin(body.empresa);
       // Por IP y por cuenta: repartir los intentos entre muchas direcciones no sirve para adivinar la clave de un administrador.
       const cuentaAdmin = `${emp ?? "?"}|${typeof email === "string" ? email.trim().toLowerCase().slice(0, 120) : ""}`;
       if (await blocked(ip, "admin", [cuentaAdmin, "adminmail"])) return json({ error: "too_many_attempts" }, 429);
@@ -968,7 +977,7 @@ const manejarPeticion = async (req: Request): Promise<Response> => {
 
     if (action === "adminRecoverCheck" || action === "adminReset") {
       if (await blocked(ip, "recover")) return json({ error: "too_many_attempts" }, 429);
-      const emp = await empresaDelIngreso(body.empresa);
+      const emp = await empresaDelLogin(body.empresa);
       const rec = emp ? await alcance.run(emp, () => adminAuthRecord()) : null;
       const code = String(body.code ?? "").trim().toUpperCase();
       if (!rec || !code || !(await verifySecret(code, rec.recoveryHash))) {
@@ -991,10 +1000,9 @@ const manejarPeticion = async (req: Request): Promise<Response> => {
       // Se limita por IP y también por RUT, para frenar a quien pruebe claves de una misma persona.
       const cuentaUser = `${typeof body.empresa === "string" ? body.empresa.trim().toLowerCase().slice(0, 40) : ""}|${rut}`;
       if (await blocked(ip, "user", ...(rut ? [[cuentaUser, "userrut"] as [string, string]] : []))) return json({ error: "too_many_attempts" }, 429);
-      // Ingreso por código de empresa + RUT + clave. Sin código se asume la primera automotora (compatibilidad con el ingreso anterior).
+      // Ingreso por código de automotora (6 dígitos, obligatorio) + RUT + clave.
       // Un código que no existe o una empresa suspendida responden igual que una clave mala (no revela qué códigos existen).
-      const codigo = typeof body.empresa === "string" && body.empresa.trim() ? body.empresa.trim().toLowerCase().slice(0, 40) : CODIGO_BASE;
-      const emp = /^[a-z0-9][a-z0-9_-]{1,39}$/.test(codigo) ? await empresaPorCodigo(codigo) : null;
+      const emp = await empresaDelLogin(body.empresa);
       let u: any = null;
       if (rut && emp) {
         const { data, error } = await alcance.run(emp, () => sb.from("usuarios").select("*").eq("rut", rut).maybeSingle());

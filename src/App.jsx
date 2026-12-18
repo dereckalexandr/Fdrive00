@@ -1403,12 +1403,13 @@ function AdminAuthGate({ onSuccess, onExit }) {
   // recover
   const [recoveryInput, setRecoveryInput] = useState("");
   // Código de la automotora (vacío = la primera). El mismo que se recuerda en el ingreso con RUT.
-  const [codigoEmpresa, setCodigoEmpresa] = useState(() => { try { return localStorage.getItem("pista.empresa") || ""; } catch { return ""; } });
-  const empresa = codigoEmpresa.trim().toLowerCase();
+  // Código de la automotora: 6 dígitos, obligatorio. Se recuerda en este equipo (un valor viejo con letras se descarta).
+  const [codigoEmpresa, setCodigoEmpresa] = useState(() => { try { const v = localStorage.getItem("pista.empresa") || ""; return /^\d{6}$/.test(v) ? v : ""; } catch { return ""; } });
+  const empresa = codigoEmpresa.replace(/\D/g, "").slice(0, 6);
 
   useEffect(() => {
     (async () => {
-      setConfig(await window.auth.adminStatus(empresa));
+      setConfig(await window.auth.adminStatus(empresa || undefined));
       setMode("login");
     })();
   }, []);
@@ -1430,6 +1431,7 @@ function AdminAuthGate({ onSuccess, onExit }) {
 
   const handleLogin = async () => {
     setError("");
+    if (empresa.length !== 6) { setError("Escribe el código de 6 dígitos de tu automotora."); return; }
     try {
       const r = await window.auth.adminLogin(loginEmail.trim(), loginPw, empresa);
       if (r && r.requiere2fa) { setLoginPw(""); setTicket2fa(r.ticket); setCodigo2fa(""); setMode("codigo2fa"); return; }
@@ -1537,8 +1539,8 @@ function AdminAuthGate({ onSuccess, onExit }) {
         {mode === "login" && (
           <>
             <div>
-              <label className="text-xs text-stone-500 block mb-1">Código de empresa (opcional)</label>
-              <input type="text" value={codigoEmpresa} onChange={(e) => setCodigoEmpresa(e.target.value)} placeholder="drivefuturo" autoCapitalize="none"
+              <label className="text-xs text-stone-500 block mb-1">Código de automotora (6 dígitos)</label>
+              <input type="text" inputMode="numeric" maxLength={6} value={codigoEmpresa} onChange={(e) => setCodigoEmpresa(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000"
                 className="w-full border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
             </div>
             <div>
@@ -1555,12 +1557,10 @@ function AdminAuthGate({ onSuccess, onExit }) {
             {error && <p className="text-xs text-rose-600">{error}</p>}
             <button type="button" onClick={handleLogin} className="bg-stone-900 text-white px-4 py-2 text-sm font-medium hover:bg-stone-800">Entrar</button>
             <div className="flex items-center justify-between">
-              {(config || !!empresa) && (
-                <button type="button" onClick={() => { setError(""); setMode("recover"); }} className="text-xs text-stone-500 hover:underline">¿Olvidaste tu clave?</button>
-              )}
-              {(!empresa || empresa === "drivefuturo") && <button type="button" onClick={() => { setError(""); setEmail(""); setPw1(""); setPw2(""); setMode("setup"); }} className="text-xs text-stone-500 hover:underline">
+              <button type="button" onClick={() => { setError(""); setMode("recover"); }} className="text-xs text-stone-500 hover:underline">¿Olvidaste tu clave?</button>
+              <button type="button" onClick={() => { setError(""); setEmail(""); setPw1(""); setPw2(""); setMode("setup"); }} className="text-xs text-stone-500 hover:underline">
                 {config ? "Cambiar clave adicional" : "Crear una clave adicional"}
-              </button>}
+              </button>
             </div>
           </>
         )}

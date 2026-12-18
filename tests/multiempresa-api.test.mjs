@@ -24,12 +24,12 @@ before(async () => {
 
 const entrar = (extra = {}) => { nuevaIp(); return api({ action: "userLogin", rut: "12.345.678-5", password: CLAVE, ...extra }); };
 
-test("Ingreso: sin código rige la primera automotora; con código entra a la suya", async () => {
+test("Ingreso: cada persona entra a la automotora de su código", async () => {
   const sinCodigo = await entrar();
   assert.equal(sinCodigo.status, 200, JSON.stringify(sinCodigo));
   assert.equal(sinCodigo.me.nombre, "Ana DF");
   const df = await entrar({ empresa: "DriveFuturo" });
-  assert.equal(df.me.nombre, "Ana DF", "el código no distingue mayúsculas");
+  assert.equal(df.me.nombre, "Ana DF");
   const sur = await entrar({ empresa: "autosur" });
   assert.equal(sur.status, 200, JSON.stringify(sur));
   assert.equal(sur.me.nombre, "Ana Sur", "el mismo RUT en otra empresa es otra persona");
@@ -106,7 +106,7 @@ test("Guarda: solo index.ts crea el cliente de la base y el cliente sin acotar s
   }
   const idx = readFileSync(new URL("index.ts", DIR), "utf8");
   const usos = [...idx.matchAll(/sbBase\.from\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(usos, ["empresas"], "el cliente sin acotar solo lee la tabla global de empresas");
+  assert.deepEqual([...new Set(usos)], ["empresas"], "el cliente sin acotar solo lee la tabla global de empresas");
   assert.equal((idx.match(/createClient\(/g) || []).length, 1);
 });
 

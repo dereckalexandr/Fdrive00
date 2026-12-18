@@ -29,19 +29,20 @@ const mensaje = (e, porDefecto) => ERRORES[e && e.message] || porDefecto;
 export function LoginPersonal({ onEntrar }) {
   const [rut, setRut] = useState("");
   const [clave, setClave] = useState("");
-  // Código de la automotora (opcional: vacío = la primera, Drive Futuro). Se recuerda en este equipo.
-  const [empresa, setEmpresa] = useState(() => { try { return localStorage.getItem("pista.empresa") || ""; } catch { return ""; } });
+  // Código de la automotora: 6 dígitos, obligatorio. Se recuerda en este equipo (un valor viejo con letras se descarta).
+  const [empresa, setEmpresa] = useState(() => { try { const v = localStorage.getItem("pista.empresa") || ""; return /^\d{6}$/.test(v) ? v : ""; } catch { return ""; } });
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
 
   const entrar = async (ev) => {
     ev.preventDefault();
     setError("");
+    if (!/^\d{6}$/.test(empresa)) { setError("Escribe el código de 6 dígitos de tu automotora."); return; }
     if (!validarRut(rut)) { setError("El RUT no es válido."); return; }
     if (!clave) { setError("Escribe tu clave."); return; }
     setEnviando(true);
     try {
-      const codigo = empresa.trim().toLowerCase();
+      const codigo = empresa;
       const me = await window.auth.userLogin(rut, clave, codigo);
       try { codigo ? localStorage.setItem("pista.empresa", codigo) : localStorage.removeItem("pista.empresa"); } catch { /* sin almacenamiento local */ }
       onEntrar(me);
@@ -55,8 +56,8 @@ export function LoginPersonal({ onEntrar }) {
         <h2 className="font-serif text-xl text-stone-900">Ingresa a tu cuenta</h2>
         <p className="text-sm text-stone-500 mt-1">Usa tu RUT y la clave que te entregó el administrador.</p>
       </div>
-      <label className="text-sm text-stone-700 flex flex-col gap-1">Código de empresa <span className="text-xs text-stone-400">(opcional)</span>
-        <input value={empresa} onChange={(e) => setEmpresa(e.target.value)} placeholder="drivefuturo" autoCapitalize="none" autoComplete="organization" className={INPUT} />
+      <label className="text-sm text-stone-700 flex flex-col gap-1">Código de automotora <span className="text-xs text-stone-400">(6 dígitos)</span>
+        <input value={empresa} onChange={(e) => setEmpresa(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" inputMode="numeric" maxLength={6} autoComplete="off" className={INPUT} />
       </label>
       <label className="text-sm text-stone-700 flex flex-col gap-1">RUT
         <input value={rut} onChange={(e) => setRut(e.target.value)} onBlur={() => validarRut(rut) && setRut(formatearRut(rut))}
