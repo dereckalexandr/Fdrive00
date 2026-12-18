@@ -3,6 +3,8 @@
 import { esPlataforma, empresaEnCurso } from "./empresa-core.js";
 
 export const CAMPOS_WHATSAPP = ["WA_TOKEN", "WA_PHONE_NUMBER_ID", "WA_WABA_ID", "WA_APP_SECRET", "WA_VERIFY_TOKEN"];
+export const CAMPOS_CORREO = ["RESEND_API_KEY", "MAIL_FROM"];
+export const CAMPOS_TODOS = [...CAMPOS_WHATSAPP, ...CAMPOS_CORREO];
 export const CLAVE_CONEXIONES = "empresa::conexiones";
 
 const cargadas = new Map(); // empresaId → { at, valores }
@@ -16,6 +18,24 @@ export function envEmpresa(nombre) {
   // La versión de la API de Meta es de la plataforma y no es un secreto.
   if (esPlataforma() || nombre === "WA_GRAPH_VERSION") return servidor();
   return cargadas.get(empresaEnCurso())?.valores[nombre] ?? "";
+}
+
+// Dominios de la plataforma: una automotora no puede enviar desde ellos, solo desde el suyo.
+const DOMINIOS_VEDADOS = ["pistacrm.com", "pistacrm.cl", "resend.dev"];
+const dominioDe = (direccion) => String(direccion).split("@").pop().toLowerCase();
+export const esDominioVedado = (dominio) => DOMINIOS_VEDADOS.some((d) => dominio === d || dominio.endsWith("." + d));
+/** Valida el correo propio: clave de su cuenta de Resend y remitente de su dominio («Nombre <avisos@sudominio.cl>»). */
+export function validarCorreo(d, previo = {}) {
+  const x = d || {};
+  const clave = String(x.apiKey ?? "").trim() || previo.RESEND_API_KEY || "";
+  const desde = String(x.desde ?? "").trim() || previo.MAIL_FROM || "";
+  if (!/^re_[A-Za-z0-9_-]{16,200}$/.test(clave)) return { ok: false, error: "clave_correo_invalida" };
+  const m = /^(?:"?([^"<>]{0,60}?)"?\s*)?<([^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)>$|^()([^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)$/.exec(desde);
+  const direccion = m && (m[2] || m[4]);
+  if (!direccion) return { ok: false, error: "remitente_invalido" };
+  if (esDominioVedado(dominioDe(direccion))) return { ok: false, error: "dominio_de_la_plataforma" };
+  const nombre = ((m[1] || "").replace(/[<>",;\r\n]/g, " ").replace(/\s+/g, " ").trim());
+  return { ok: true, value: { RESEND_API_KEY: clave, MAIL_FROM: nombre ? `${nombre} <${direccion}>` : direccion } };
 }
 
 const DIGITOS = /^\d{5,25}$/;

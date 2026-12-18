@@ -400,7 +400,7 @@ export const iniciarFuncion = async () => {
       }
       return new Response(JSON.stringify({ results: ads.google.campanias.map((c) => ({ campaign: c })) }), { status: 200 });
     }
-    if (String(url).startsWith("https://api.resend.com/")) { correos.push(JSON.parse(init.body)); return new Response("{}", { status: 200 }); }
+    if (String(url).startsWith("https://api.resend.com/")) { correos.push({ ...JSON.parse(init.body), auth: init.headers && init.headers.authorization }); return new Response("{}", { status: 200 }); }
     return fetchReal(url, init);
   };
   globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };

@@ -8,7 +8,7 @@
  */
 import { EmpresasTab, usePerfilAdmin } from "./crm-empresas.jsx";
 import { MarcaConfig } from "./crm-marca.jsx";
-import { WhatsappPropio } from "./crm-conexiones.jsx";
+import { WhatsappPropio, CorreoPropio } from "./crm-conexiones.jsx";
 import { useMarca } from "./marca.js";
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from "react";
 // La gráfica pesa mucho: se carga recién cuando se abre el resumen.
@@ -858,6 +858,7 @@ function ConfigTab() {
         <NumeroEditor clave="dias_reserva" etiqueta="Duración de una reserva" valor={c.dias_reserva} sufijo="días" paso="1" onGuardado={ok} onError={mal} />
       </Tarjeta>
       <SitioWebConfig c={c} ok={ok} mal={mal} />
+      {!perfil.plataforma && <CorreoPropio />}
       {!perfil.plataforma && <WhatsappPropio />}
       <AfpYUfConfig />
       <TextoEditor clave="condiciones_cotizacion" titulo="Condiciones en el PDF de la cotización" ayuda="Este texto aparece al final de cada cotización que se entrega al cliente. Redáctalo con tus condiciones comerciales." valor={c.condiciones_cotizacion} onGuardado={ok} onError={mal} />

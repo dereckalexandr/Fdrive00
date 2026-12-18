@@ -6,10 +6,61 @@ const ERRORES = {
   numero_invalido: "El identificador del número son solo dígitos (no es el teléfono).",
   cuenta_invalida: "El identificador de la cuenta de WhatsApp Business son solo dígitos.",
   secreto_invalido: "El secreto de la app son letras y números de la configuración básica en Meta.",
+  clave_correo_invalida: "La clave de Resend debe empezar con «re_».",
+  remitente_invalido: "Escribe el remitente como «Nombre <avisos@tudominio.cl>» o solo la dirección.",
+  dominio_de_la_plataforma: "El remitente debe ser de TU dominio, ya verificado en tu cuenta de Resend. No se puede usar el de Pista.",
+  plan_sin_modulo: "Tu plan no incluye WhatsApp.",
 };
 const INPUT = "mt-1 w-full border border-stone-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-amber-500";
 const BTN = "px-3 py-1.5 text-sm border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-50";
 const VACIO = { token: "", phoneNumberId: "", wabaId: "", appSecret: "" };
+
+/** Correo propio: la automotora conecta su cuenta de Resend y envía desde su dominio. Sin esto, no sale ningún aviso por correo. */
+export function CorreoPropio() {
+  const [estado, setEstado] = useState(null);
+  const [f, setF] = useState({ apiKey: "", desde: "" });
+  const [msg, setMsg] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const correr = useCallback(async (op, params, exito) => {
+    setOcupado(true); setMsg("");
+    try { setEstado(await window.auth.crm(op, params)); if (exito) { setF({ apiKey: "", desde: "" }); setMsg(exito); } }
+    catch (e) { setMsg(ERRORES[e && e.message] || (e && e.detalle) || "No se pudo completar. Inténtalo de nuevo."); }
+    setOcupado(false);
+  }, []);
+  useEffect(() => { correr("conexiones.get", {}); }, [correr]);
+  const c = estado && estado.correo;
+  return (
+    <div className="bg-white border border-stone-200 p-5 flex flex-col gap-3">
+      <div>
+        <h3 className="font-serif text-lg text-stone-900">Tu correo</h3>
+        <p className="text-xs text-stone-500">Los avisos y las invitaciones salen desde TU dominio, con tu cuenta de Resend. Mientras no la conectes, no se envía ningún correo.</p>
+      </div>
+      {!c ? <p className="text-sm text-stone-500">{msg || "Cargando…"}</p> : (
+        <>
+          <p className={`text-sm ${c.conectado ? "text-emerald-700" : "text-stone-600"}`}>{c.conectado ? `✓ Enviando como ${c.desde}` : "Sin conectar"}</p>
+          <ol className="text-xs text-stone-600 list-decimal pl-5 flex flex-col gap-0.5">
+            <li>Crea una cuenta en resend.com y agrega tu dominio (Domains → Add Domain).</li>
+            <li>Publica en el DNS de tu dominio los registros que Resend te muestra y espera a que diga «Verified».</li>
+            <li>Crea una clave (API Keys) y pégala aquí con el remitente, por ejemplo «Mi Automotora &lt;avisos@midominio.cl&gt;».</li>
+          </ol>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="text-sm text-stone-700">Clave de Resend
+              <input type="password" autoComplete="off" value={f.apiKey} onChange={(e) => setF({ ...f, apiKey: e.target.value })} placeholder={c.tieneClave ? "guardada (escribe para cambiarla)" : "re_…"} className={INPUT} />
+            </label>
+            <label className="text-sm text-stone-700">Remitente
+              <input type="text" autoComplete="off" value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} placeholder={c.desde || "Mi Automotora <avisos@midominio.cl>"} className={INPUT} />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className={BTN} disabled={ocupado || (!f.apiKey.trim() && !f.desde.trim())} onClick={() => correr("conexiones.guardar_correo", { datos: f }, "Guardado.")}>Guardar</button>
+            {c.conectado && <button type="button" className={BTN} disabled={ocupado} onClick={() => window.confirm("¿Desconectar el correo? Dejarán de salir avisos.") && correr("conexiones.quitar_correo", {}, "Desconectado.")}>Desconectar</button>}
+            {msg && <span className="text-xs text-stone-600">{msg}</span>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 export function WhatsappPropio() {
   const [estado, setEstado] = useState(null);
@@ -34,7 +85,7 @@ export function WhatsappPropio() {
         <h3 className="font-serif text-lg text-stone-900">Tu WhatsApp</h3>
         <p className="text-xs text-stone-500">Se conecta con la app de Meta de tu automotora (WhatsApp Cloud API). Las claves se guardan cifradas y no se vuelven a mostrar.</p>
       </div>
-      {!estado ? <p className="text-sm text-stone-500">{msg || "Cargando…"}</p> : (
+      {estado && estado.whatsappDisponible === false ? <p className="text-sm text-stone-600">Tu plan no incluye WhatsApp.</p> : !estado ? <p className="text-sm text-stone-500">{msg || "Cargando…"}</p> : (
         <>
           <p className={`text-sm ${estado.conectado ? "text-emerald-700" : "text-stone-600"}`}>{estado.conectado ? "✓ Credenciales guardadas" : "Sin conectar"}</p>
           <div className="text-sm text-stone-700 bg-stone-50 border border-stone-200 p-3 flex flex-col gap-1">

@@ -1,10 +1,13 @@
 import { esPlataforma } from "./empresa-core.js";
+import { envEmpresa } from "./conexiones-core.js";
 // Envío de avisos por correo con Resend. Si no está configurado (RESEND_API_KEY), no hace nada: los avisos son un extra,
 // nunca deben frenar ni hacer fallar una operación del CRM.
 import { destinatariosValidos, limpiarAsunto, plantillaCorreo } from "./avisos-core.js";
 import { armarIcs, enlaceGoogleCalendar, enlacesOutlook, textoFechaVisita, aBase64Utf8, DURACION_VISITA_MIN } from "./calendario-core.js";
 
-export const correoActivo = () => esPlataforma() && !!Deno.env.get("RESEND_API_KEY");
+// La primera empresa envía con los secretos del servidor; las demás, solo con su propia cuenta de Resend y su dominio (nunca los de Pista).
+export const correoActivo = () => !!envEmpresa("RESEND_API_KEY") && (!esPlataforma() ? !!envEmpresa("MAIL_FROM") : true);
+const remitente = () => envEmpresa("MAIL_FROM") || (esPlataforma() ? "Drive Futuro <onboarding@resend.dev>" : "");
 
 type Adjunto = { filename: string; content: string; content_type?: string };
 type Aviso = {
@@ -20,11 +23,12 @@ type Aviso = {
 /** Envía un aviso a cada destinatario por separado (nadie ve las direcciones de los demás). Devuelve cuántos salieron. */
 export async function enviarAviso(a: Aviso, alFallar?: (motivo: string) => Promise<unknown>): Promise<number> {
   const fallo = async (m: string) => { console.error("aviso por correo:", m); try { if (alFallar) await alFallar(m.slice(0, 300)); } catch { /* el registro es un extra */ } };
-  const clave = esPlataforma() ? Deno.env.get("RESEND_API_KEY") : undefined;
+  const clave = envEmpresa("RESEND_API_KEY");
   if (!clave) return 0;
   const para = destinatariosValidos(a.para);
   if (para.length === 0) return 0;
-  const desde = Deno.env.get("MAIL_FROM") || "Drive Futuro <onboarding@resend.dev>";
+  const desde = remitente();
+  if (!desde) return 0;
   const base = (Deno.env.get("APP_URL") || "").replace(/\/+$/, "");
   const enlace = a.sinEnlace ? "" : a.enlaceExterno ? a.enlaceExterno : base ? base + (a.ruta ?? "/plataforma") : "";
   const { html, texto } = plantillaCorreo({ titulo: a.titulo, lineas: a.lineas, enlace, ...(a.enlaceTexto ? { enlaceTexto: a.enlaceTexto } : {}), ...(a.pie ? { pie: a.pie } : {}), ...(a.otrosEnlaces ? { otrosEnlaces: a.otrosEnlaces } : {}) });
@@ -61,7 +65,7 @@ export async function enviarInvitacionVisita(v: {
   const titulo = `Visita a ${v.empresa}`;
   const cuando = textoFechaVisita(v.inicio);
   const descripcion = [v.detalle, v.ejecutivo ? `Te atiende: ${v.ejecutivo}` : "", v.lugar ? `Dirección: ${v.lugar}` : ""].filter(Boolean).join("\n");
-  const desde = Deno.env.get("MAIL_FROM") || "Drive Futuro <onboarding@resend.dev>";
+  const desde = remitente();
   const cancelada = modo === "cancelada";
   const ics = armarIcs({
     uid: v.uid, inicio: v.inicio, duracionMin: DURACION_VISITA_MIN, titulo, descripcion, lugar: v.lugar, secuencia: v.secuencia || 0,

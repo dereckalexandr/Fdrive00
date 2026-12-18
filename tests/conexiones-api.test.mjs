@@ -2,8 +2,8 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { iniciarFuncion, api, nuevaIp, loginAdmin, crm, db, meta, manejar } from "./helpers/api-env.mjs";
-import { cifrar, descifrar, validarWhatsapp, olvidarConexiones } from "../supabase/functions/api/conexiones-core.js";
+import { iniciarFuncion, api, nuevaIp, loginAdmin, crm, db, meta, manejar, correos } from "./helpers/api-env.mjs";
+import { cifrar, descifrar, validarWhatsapp, validarCorreo, olvidarConexiones } from "../supabase/functions/api/conexiones-core.js";
 
 const DF = "df000000-0000-4000-8000-000000000001";
 const DATOS = { token: "EAAtokenPropioDeAutoLuna123456", phoneNumberId: "555000111", wabaId: "777000222", appSecret: "abcdef0123456789abcdef0123456789" };
@@ -89,8 +89,38 @@ test("Si baja a Gratuito o se desconecta, deja de usarse", async () => {
   await crm(admin, "empresas.update", { id: alta.empresa.id, cambios: { plan: "gratuito" } });
   olvidarConexiones();
   assert.notEqual(await enviarAviso("autoluna", DATOS.appSecret, DATOS.phoneNumberId, "56955556666"), 200);
-  assert.equal((await crm(luna, "conexiones.get")).status, 403);
+  const g = await crm(luna, "conexiones.get");
+  assert.equal(g.whatsappDisponible, false);
+  assert.equal((await crm(luna, "conexiones.guardar", { datos: DATOS })).status, 403);
   await crm(admin, "empresas.update", { id: alta.empresa.id, cambios: { plan: "pro" } });
   assert.equal((await crm(luna, "conexiones.quitar")).conectado, false);
   assert.equal((await api({ action: "ventas", token: luna, op: "wa.estado" })).configurado, false);
+});
+
+const CORREO = { apiKey: "re_claveDeAutoLuna1234567890", desde: "Auto Luna <avisos@autoluna.cl>" };
+test("Correo propio: sin conectar no sale nada; conectado, sale desde SU dominio y con SU clave", async () => {
+  const id = alta.empresa.id;
+  const local = db.tablas.locales.find((l) => l.empresa_id === id).id;
+  (db.tablas.vehiculos ||= []).push({ id: "5a000000-0000-4000-8000-0000000000bb", empresa_id: id, local_id: local, marca: "Kia", modelo: "Rio", anio: 2022, km: 1000, estado: "disponible", activo: true, precio_lista: 9000000, fotos: [] });
+  const lead = (nombre) => { nuevaIp(); return api({ action: "public", op: "solicitud", empresa: "autoluna", vehiculoId: "5a000000-0000-4000-8000-0000000000bb", tipo: "consulta", nombre, codigoPais: "56", telefono: "912345679", email: "v@cliente.cl", mensaje: "Hola", acepta: true, abiertoEn: Date.now() - 20_000, web: "" }); };
+  let antes = correos.length;
+  await lead("Cliente Uno"); await new Promise((r) => setTimeout(r, 50));
+  assert.equal(correos.length, antes, "sin cuenta propia no sale ningún correo (menos con la de la plataforma)");
+  assert.equal((await crm(luna, "conexiones.guardar_correo", { datos: { ...CORREO, desde: "Luna <avisos@pistacrm.com>" } })).error, "dominio_de_la_plataforma");
+  assert.equal((await crm(luna, "conexiones.guardar_correo", { datos: { ...CORREO, desde: "x@mail.resend.dev" } })).error, "dominio_de_la_plataforma");
+  assert.equal((await crm(luna, "conexiones.guardar_correo", { datos: { ...CORREO, apiKey: "EAAnoesresend" } })).error, "clave_correo_invalida");
+  const r = await crm(luna, "conexiones.guardar_correo", { datos: CORREO });
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.equal(r.correo.conectado, true);
+  assert.ok(!JSON.stringify(r).includes(CORREO.apiKey) && !JSON.stringify(db.tablas.kv_store).includes(CORREO.apiKey) && !JSON.stringify(db.tablas.bitacora).includes(CORREO.apiKey));
+  antes = correos.length;
+  await lead("Cliente Dos"); await new Promise((r2) => setTimeout(r2, 80));
+  const nuevos = correos.slice(antes);
+  assert.ok(nuevos.length > 0, "el aviso del lead sale");
+  for (const c of nuevos) { assert.equal(c.from, "Auto Luna <avisos@autoluna.cl>"); assert.equal(c.auth, "Bearer " + CORREO.apiKey); }
+  assert.equal((await crm(luna, "conexiones.quitar_correo")).correo.conectado, false);
+});
+test("Validar correo: acepta solo la dirección y limpia el nombre", () => {
+  assert.deepEqual(validarCorreo({ apiKey: "re_abcdefghijklmnopqrst", desde: "ventas@midominio.cl" }).value, { RESEND_API_KEY: "re_abcdefghijklmnopqrst", MAIL_FROM: "ventas@midominio.cl" });
+  assert.equal(validarCorreo({ apiKey: "re_abcdefghijklmnopqrst", desde: "Mi <Auto> <a@b.cl>" }).ok, false);
 });
