@@ -21,6 +21,7 @@ import { validarLogo } from "./marca-core.js";
 import { cargarConexiones, conexionesOp } from "./conexiones.ts";
 import { origenPermitido } from "./cors-core.js";
 import { CODIGO_INGRESO } from "./empresas-core.js";
+import { facturacionOp, retornoRegistro, avisoCobro, cronFacturacion } from "./facturacion.ts";
 import { mfaActivo, mfaOp, comprobarSegundoFactor, quitarMfa } from "./mfa.ts";
 import { conEmpresa, registrarEmpresaActual, EMPRESA_BASE, esEmpresaId } from "./empresa-core.js";
 import {
@@ -444,6 +445,15 @@ async function consumeLoginTime(password: string) {
 }
 
 /** Operaciones del panel de administración del CRM. Solo la cuenta maestra. */
+function depsFacturacion(actor?: Actor) {
+  return {
+    sb, json, base: EMPRESA_BASE,
+    audit: (accion: string, detalle: Record<string, unknown>) => audit(actor ?? { tipo: "sistema", id: "flow", nombre: "Flow" } as any, accion, "empresa", sb.empresaId, detalle),
+    enEmpresa: <T,>(id: string, fn: () => Promise<T>) => { if (!esEmpresaId(id)) throw new Error("empresa inválida"); return alcance.run(id, async () => await fn()); },
+    olvidar: () => olvidarEmpresas(),
+  };
+}
+
 async function crmOp(s: Session, body: any): Promise<Response> {
   if (s.role !== "admin") return json({ error: "forbidden" }, 403);
   const actor = adminActor(s);
@@ -696,6 +706,14 @@ async function crmOp(s: Session, body: any): Promise<Response> {
     return json({ ok: true, permisos: permisosDeRol(rol, {}) });
   }
 
+  /* --- cobro del plan (Flow): solo el administrador de una automotora que no es la primera --- */
+  if (op.startsWith("facturacion.")) {
+    const e = await sb.from("empresas").select("codigo, nombre").eq("id", sb.empresaId).maybeSingle();
+    if (e.error) return dbFail(e.error);
+    const correoAdmin = String(((await adminAuthRecord()) ?? {}).email ?? "");
+    return await facturacionOp({ ...depsFacturacion(actor), nombre: String(e.data?.nombre ?? ""), codigo: String(e.data?.codigo ?? ""), correoAdmin }, op, body);
+  }
+
   /* --- conexiones propias de la automotora (la primera usa los secretos del servidor) --- */
   if (op.startsWith("conexiones.")) {
     if (sb.empresaId === EMPRESA_BASE) return json({ error: "empresa_base" }, 409);
@@ -839,6 +857,20 @@ const manejarPeticion = async (req: Request): Promise<Response> => {
     try { return await catalogoGet(req, sb); }
     catch (e) { console.error("catalogo:", e); return new Response("error", { status: 500 }); }
   }
+  // Flow (cobro de los planes): ?flow=registro (vuelta del cliente tras inscribir la tarjeta) y ?flow=cobro (aviso de cada cobro), ambos con &empresa=<código>.
+  // Ninguno se autentica con sesión: lo que traen no se cree; se vuelve a preguntar a la API de Flow dentro del alcance de esa empresa.
+  if (new URL(req.url).searchParams.has("flow")) {
+    try {
+      const emp = await empresaDelIngreso(new URL(req.url).searchParams.get("empresa"));
+      if (!emp || emp === EMPRESA_BASE) return new Response("not found", { status: 404 });
+      const tipo = new URL(req.url).searchParams.get("flow");
+      return await alcance.run(emp, async () => {
+        const d = depsFacturacion();
+        return tipo === "registro" ? await retornoRegistro(d, req) : tipo === "cobro" ? await avisoCobro(d) : new Response("not found", { status: 404 });
+      });
+    }
+    catch (e) { console.error("flow:", e); return new Response("error", { status: 500 }); }
+  }
   // Formularios de Google Ads: .../functions/v1/api?googleleads=1. Se autentican con la clave del formulario (GOOGLE_ADS_LEAD_KEY), no con sesión.
   if (new URL(req.url).searchParams.has("googleleads")) {
     try {
@@ -898,6 +930,15 @@ const manejarPeticion = async (req: Request): Promise<Response> => {
     }
 
     // Tarea programada (pg_cron): lee de Meta y Google Ads el gasto y los resultados de las campañas vinculadas. Solo con CRON_SECRET.
+    // Tarea diaria del cobro de planes: sincroniza las suscripciones con Flow y vence planes cancelados o impagos. Solo con CRON_SECRET.
+    if (action === "cronFacturacion") {
+      const esperado = Deno.env.get("CRON_SECRET") ?? "";
+      const recibido = String(body?.secreto ?? "");
+      if (esperado.length < 16 || recibido.length !== esperado.length || !safeEqual(new TextEncoder().encode(recibido), new TextEncoder().encode(esperado))) return json({ error: "unauthorized" }, 401);
+      try { return json({ ok: true, ...(await cronFacturacion(depsFacturacion())) }); }
+      catch (e) { console.error("cronFacturacion:", e); return json({ error: "server_error", detalle: String((e as any)?.message ?? e).slice(0, 200) }, 500); }
+    }
+
     if (action === "cronAds") {
       const esperado = Deno.env.get("CRON_SECRET") ?? "";
       const recibido = String(body?.secreto ?? "");
