@@ -194,21 +194,43 @@ function genRecoveryCode() {
 const validAdminPassword = (pw: unknown) =>
   typeof pw === "string" && /^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]{8,}$/.test(pw);
 
-/* ---------- limitador de intentos (por instancia, mejor esfuerzo) ---------- */
+/* ---------- limitador de intentos ---------- */
+// Los intentos fallidos se guardan en la base (no solo en la memoria de la instancia): quien reparte sus intentos entre
+// instancias nuevas o espera a que la función se reinicie no los reinicia. La memoria sirve de caché dentro de la instancia.
 const attempts = new Map<string, { n: number; reset: number }>();
 const MAX_FAILS = 10;
 const WINDOW_MS = 15 * 60 * 1000;
-
-function blocked(ip: string, bucket: string) {
-  const a = attempts.get(`${bucket}:${ip}`);
-  return !!a && a.reset > Date.now() && a.n >= MAX_FAILS;
+const claveIntentos = async (k: string) => {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(`${SESSION_SECRET}|${k}`)));
+  return "intentos::" + Array.from(h.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join(""); // sin IP ni RUT a la vista
+};
+/** Dice si alguno de los pares [grupo, identificador] ya superó el máximo de intentos fallidos en la ventana. */
+async function blocked(id: string, bucket: string, ...otros: [string, string][]): Promise<boolean> {
+  const pares: [string, string][] = [[id, bucket], ...otros.map(([i, b]) => [i, b] as [string, string])].filter(([i]) => !!i);
+  const ahora = Date.now();
+  const claves = await Promise.all(pares.map(([i, b]) => claveIntentos(`${b}:${i}`)));
+  const memoria = pares.some(([i, b]) => { const a = attempts.get(`${b}:${i}`); return !!a && a.reset > ahora && a.n >= MAX_FAILS; });
+  if (memoria) return true;
+  const { data } = await sb.from(TABLE).select("key, value").in("key", claves);
+  let bloqueado = false;
+  for (const f of data ?? []) {
+    let r: any = null; try { r = JSON.parse(f.value); } catch { /* registro dañado: se ignora */ }
+    if (!r || r.reset <= ahora) continue;
+    const idx = claves.indexOf(f.key); const k = `${pares[idx][1]}:${pares[idx][0]}`;
+    const m = attempts.get(k); if (!m || m.reset < ahora || m.n < r.n) attempts.set(k, { n: r.n, reset: r.reset });
+    if (r.n >= MAX_FAILS) bloqueado = true;
+  }
+  return bloqueado;
 }
-async function fail(ip: string, bucket: string) {
-  const k = `${bucket}:${ip}`;
+async function fail(id: string, bucket: string) {
+  const k = `${bucket}:${id}`;
   const a = attempts.get(k);
   if (!a || a.reset < Date.now()) attempts.set(k, { n: 1, reset: Date.now() + WINDOW_MS });
   else a.n++;
-  await new Promise((r) => setTimeout(r, 400));
+  const r = attempts.get(k)!;
+  try { await sb.from(TABLE).upsert({ key: await claveIntentos(k), value: JSON.stringify(r), shared: false, updated_at: new Date().toISOString() }, { onConflict: "key" }); }
+  catch (e) { console.error("intentos:", String((e as any)?.message ?? e)); } // si la base falla, queda la memoria de la instancia
+  await new Promise((r2) => setTimeout(r2, 400));
 }
 
 /* ---------- acceso a datos ---------- */
@@ -830,9 +852,11 @@ Deno.serve(async (req) => {
     }
 
     if (action === "adminLogin") {
-      if (blocked(ip, "admin")) return json({ error: "too_many_attempts" }, 429);
       const { email, password } = body;
       const emp = await empresaDelIngreso(body.empresa);
+      // Por IP y por cuenta: repartir los intentos entre muchas direcciones no sirve para adivinar la clave de un administrador.
+      const cuentaAdmin = `${emp ?? "?"}|${typeof email === "string" ? email.trim().toLowerCase().slice(0, 120) : ""}`;
+      if (await blocked(ip, "admin", [cuentaAdmin, "adminmail"])) return json({ error: "too_many_attempts" }, 429);
       // La clave maestra solo abre la primera empresa; cada otra tiene su propio administrador.
       if (emp === EMPRESA_BASE && await masterOk(email, password)) return json({ token: await signSession("admin", "master", ADMIN_TTL_S) });
       const rec = emp ? await alcance.run(emp, () => adminAuthRecord()) : null;
@@ -842,12 +866,13 @@ Deno.serve(async (req) => {
         if (emailOk && pwOk) return json({ token: await signSession("admin", "extra", ADMIN_TTL_S, emp!) });
       }
       await fail(ip, "admin");
+      await fail(cuentaAdmin, "adminmail");
       return json({ error: "invalid_credentials" }, 401);
     }
 
     if (action === "adminSetup") {
       // Crear/cambiar la clave adicional exige la clave maestra.
-      if (blocked(ip, "admin")) return json({ error: "too_many_attempts" }, 429);
+      if (await blocked(ip, "admin")) return json({ error: "too_many_attempts" }, 429);
       if (!(await masterOk(body.masterEmail, body.masterPassword))) {
         await fail(ip, "admin");
         return json({ error: "invalid_credentials" }, 401);
@@ -865,7 +890,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "adminRecoverCheck" || action === "adminReset") {
-      if (blocked(ip, "recover")) return json({ error: "too_many_attempts" }, 429);
+      if (await blocked(ip, "recover")) return json({ error: "too_many_attempts" }, 429);
       const emp = await empresaDelIngreso(body.empresa);
       const rec = emp ? await alcance.run(emp, () => adminAuthRecord()) : null;
       const code = String(body.code ?? "").trim().toUpperCase();
@@ -886,7 +911,8 @@ Deno.serve(async (req) => {
       const rut = typeof body.rut === "string" && validarRut(body.rut) ? normalizarRut(body.rut) : "";
       const password = typeof body.password === "string" ? body.password : "";
       // Se limita por IP y también por RUT, para frenar a quien pruebe claves de una misma persona.
-      if (blocked(ip, "user") || (rut && blocked(rut, "userrut"))) return json({ error: "too_many_attempts" }, 429);
+      const cuentaUser = `${typeof body.empresa === "string" ? body.empresa.trim().toLowerCase().slice(0, 40) : ""}|${rut}`;
+      if (await blocked(ip, "user", ...(rut ? [[cuentaUser, "userrut"] as [string, string]] : []))) return json({ error: "too_many_attempts" }, 429);
       // Ingreso por código de empresa + RUT + clave. Sin código se asume la primera automotora (compatibilidad con el ingreso anterior).
       // Un código que no existe o una empresa suspendida responden igual que una clave mala (no revela qué códigos existen).
       const codigo = typeof body.empresa === "string" && body.empresa.trim() ? body.empresa.trim().toLowerCase().slice(0, 40) : CODIGO_BASE;
@@ -903,7 +929,7 @@ Deno.serve(async (req) => {
       const claveOk = u ? await verifySecret(password, u.clave_hash) : (await consumeLoginTime(password), false);
       if (!u || !u.activo || !claveOk) {
         await fail(ip, "user");
-        if (rut) await fail(rut, "userrut");
+        if (rut) await fail(cuentaUser, "userrut");
         return json({ error: "invalid_credentials" }, 401);
       }
       await alcance.run(emp!, () => sb.from("usuarios").update({ ultimo_acceso: new Date().toISOString() }).eq("id", u.id));
@@ -923,7 +949,7 @@ Deno.serve(async (req) => {
     if (action === "userChangePassword") {
       const s = await readSession(body.token);
       if (!s || s.role !== "user") return json({ error: "unauthorized" }, 401);
-      if (blocked(ip, "userpw")) return json({ error: "too_many_attempts" }, 429);
+      if (await blocked(ip, "userpw")) return json({ error: "too_many_attempts" }, 429);
       if (!claveValida(body.nueva)) return json({ error: "clave_invalida" }, 400);
       const { data: u, error } = await sb.from("usuarios").select("*").eq("id", s.id).maybeSingle();
       if (error) throw error;
