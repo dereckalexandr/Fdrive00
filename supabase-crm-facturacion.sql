@@ -40,3 +40,6 @@ create table if not exists cobros_suscripcion (
 );
 create index if not exists cobros_suscripcion_empresa_idx on cobros_suscripcion (empresa_id, creado_en desc);
 alter table cobros_suscripcion enable row level security;
+
+-- El servidor (service_role) debe poder leer y escribir estas tablas.
+grant all on suscripciones, cobros_suscripcion to service_role;
