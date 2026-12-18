@@ -104,7 +104,7 @@ async function marcaDeEmpresa() {
   return { nombre: String(nombre), logo: String(l.data?.value ?? ""), codigo };
 }
 
-const olvidarEmpresas = () => { activas.clear(); olvidarPlanes(); };
+const olvidarEmpresas = () => { activas.clear(); olvidarPlanes(); versionesAdmin.clear(); };
 
 // Empresa indicada en el ingreso de administrador: sin código, la primera. Inexistente o suspendida → null.
 async function empresaDelIngreso(valor: unknown): Promise<string | null> {
@@ -157,10 +157,16 @@ async function hmacKey() {
   return crypto.subtle.importKey("raw", enc.encode(SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-type Session = { role: "admin" | "user"; id: string; exp: number; emp?: string; perms?: string[]; localId?: string | null };
+type Session = { role: "admin" | "user"; id: string; exp: number; emp?: string; pv?: string; perms?: string[]; localId?: string | null };
 
-async function signSession(role: Session["role"], id: string, ttl: number, emp: string = EMPRESA_BASE) {
-  const body = b64url(enc.encode(JSON.stringify({ role, id, emp, exp: Math.floor(Date.now() / 1000) + ttl })));
+/** «Versión» de una clave: cambia cuando la clave cambia, y deja sin efecto las sesiones abiertas con la anterior. No revela la clave. */
+async function versionClave(hash: unknown): Promise<string> {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(`${SESSION_SECRET}|pv|${String(hash ?? "")}`)));
+  return Array.from(h.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function signSession(role: Session["role"], id: string, ttl: number, emp: string = EMPRESA_BASE, pv?: string) {
+  const body = b64url(enc.encode(JSON.stringify({ role, id, emp, ...(pv ? { pv } : {}), exp: Math.floor(Date.now() / 1000) + ttl })));
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(), enc.encode(body)));
   return `${body}.${b64url(sig)}`;
 }
@@ -336,7 +342,7 @@ async function rolePermOverrides(): Promise<Record<string, string[]>> {
   return overrides;
 }
 
-type VivoUsuario = { activo: boolean; roles: string[]; permisos: string[]; nombre: string; localId: string | null };
+type VivoUsuario = { activo: boolean; roles: string[]; permisos: string[]; nombre: string; localId: string | null; pv: string };
 const liveUsers = new Map<string, { at: number; value: VivoUsuario | null }>();
 const dropLiveCache = () => { liveUsers.clear(); rolesCache.clear(); };
 
@@ -346,16 +352,31 @@ async function liveUser(id: string) {
   if (hit && Date.now() - hit.at < LIVE_CACHE_MS) return hit.value;
   // La persona y los permisos de rol se piden a la vez (antes eran dos viajes seguidos a la base en cada petición).
   const [{ data, error }, overrides] = await Promise.all([
-    sb.from("usuarios").select("activo, roles, permisos_extra, nombre, local_id").eq("id", id).maybeSingle(),
+    sb.from("usuarios").select("activo, roles, permisos_extra, nombre, local_id, clave_hash").eq("id", id).maybeSingle(),
     rolePermOverrides(),
   ]);
   if (error) throw error;
   let value: VivoUsuario | null = null;
   if (data && data.activo) {
-    value = { activo: true, roles: data.roles ?? [], permisos: permisosEfectivos(data.roles ?? [], overrides, data.permisos_extra), nombre: data.nombre, localId: data.local_id ?? null };
+    value = { activo: true, roles: data.roles ?? [], permisos: permisosEfectivos(data.roles ?? [], overrides, data.permisos_extra), nombre: data.nombre, localId: data.local_id ?? null, pv: await versionClave(data.clave_hash) };
   }
   liveUsers.set(id, { at: Date.now(), value });
   return value;
+}
+
+// La clave del administrador de cada empresa cambia poco: se recuerda unos segundos para no sumar una consulta por petición.
+const versionesAdmin = new Map<string, { at: number; pv: string }>();
+/** ¿La sesión sigue siendo de la clave actual? Si la clave cambió (o la persona se desactivó), la sesión abierta deja de servir. */
+async function sesionVigente(s: Session): Promise<boolean> {
+  if (s.pv === undefined) return true; // sesiones anteriores a este control: vencen solas (8 a 12 horas)
+  if (s.role === "user") { const v = await liveUser(s.id); return !!v && v.pv === s.pv; }
+  if (s.id === "master") return s.pv === await versionClave(ADMIN_PASSWORD_HASH);
+  const hit = versionesAdmin.get(sb.empresaId);
+  if (hit && Date.now() - hit.at < LIVE_CACHE_MS) return hit.pv === s.pv;
+  const rec = await adminAuthRecord();
+  const pv = rec ? await versionClave(rec.passwordHash) : "";
+  versionesAdmin.set(sb.empresaId, { at: Date.now(), pv });
+  return pv === s.pv;
 }
 
 const pubUser = (u: any) => ({
@@ -594,6 +615,7 @@ async function crmOp(s: Session, body: any): Promise<Response> {
       clave_hash: await hashSecret(clave), debe_cambiar_clave: true, actualizado_en: new Date().toISOString(),
     }).eq("id", String(body.id ?? "")).select().single();
     if (error) return dbFail(error);
+    dropLiveCache(); // sus sesiones abiertas con la clave anterior dejan de servir
     await audit(actor, "usuario.reiniciar_clave", "usuario", data.id, { rut: data.rut, nombre: data.nombre });
     return json({ usuario: pubUser(data), claveProvisoria: clave });
   }
@@ -812,6 +834,7 @@ Deno.serve(async (req) => {
   return await alcance.run(sesion0?.emp ?? EMPRESA_BASE, async () => {
   try {
     if (sesion0 && !(await empresaActiva(sesion0.emp!))) return json({ error: "unauthorized" }, 401);
+    if (sesion0 && !(await sesionVigente(sesion0))) return json({ error: "unauthorized" }, 401);
     if (sesion0 && sb.empresaId !== EMPRESA_BASE) await cargarConexiones(sb);
     // Sitio web público: catálogo y solicitudes de los visitantes (no requiere sesión; se valida y limita adentro).
     if (action === "public") {
@@ -858,12 +881,12 @@ Deno.serve(async (req) => {
       const cuentaAdmin = `${emp ?? "?"}|${typeof email === "string" ? email.trim().toLowerCase().slice(0, 120) : ""}`;
       if (await blocked(ip, "admin", [cuentaAdmin, "adminmail"])) return json({ error: "too_many_attempts" }, 429);
       // La clave maestra solo abre la primera empresa; cada otra tiene su propio administrador.
-      if (emp === EMPRESA_BASE && await masterOk(email, password)) return json({ token: await signSession("admin", "master", ADMIN_TTL_S) });
+      if (emp === EMPRESA_BASE && await masterOk(email, password)) return json({ token: await signSession("admin", "master", ADMIN_TTL_S, EMPRESA_BASE, await versionClave(ADMIN_PASSWORD_HASH)) });
       const rec = emp ? await alcance.run(emp, () => adminAuthRecord()) : null;
       if (rec && typeof email === "string" && typeof password === "string") {
         const emailOk = email.trim().toLowerCase() === String(rec.email ?? "").toLowerCase();
         const pwOk = await verifySecret(password, rec.passwordHash);
-        if (emailOk && pwOk) return json({ token: await signSession("admin", "extra", ADMIN_TTL_S, emp!) });
+        if (emailOk && pwOk) return json({ token: await signSession("admin", "extra", ADMIN_TTL_S, emp!, await versionClave(rec.passwordHash)) });
       }
       await fail(ip, "admin");
       await fail(cuentaAdmin, "adminmail");
@@ -903,6 +926,7 @@ Deno.serve(async (req) => {
       const next = genRecoveryCode();
       const nuevo = JSON.stringify({ email: rec.email, passwordHash: await hashSecret(body.newPassword), recoveryHash: await hashSecret(next), updatedAt: new Date().toISOString() });
       await alcance.run(emp!, () => dbSet("admin_auth", nuevo));
+      versionesAdmin.delete(emp!);
       return json({ recoveryCode: next });
     }
 
@@ -933,7 +957,7 @@ Deno.serve(async (req) => {
         return json({ error: "invalid_credentials" }, 401);
       }
       await alcance.run(emp!, () => sb.from("usuarios").update({ ultimo_acceso: new Date().toISOString() }).eq("id", u.id));
-      return json({ token: await signSession("user", u.id, USER_TTL_S, emp!), me: await alcance.run(emp!, () => meOf(u)) });
+      return json({ token: await signSession("user", u.id, USER_TTL_S, emp!, await versionClave(u.clave_hash)), me: await alcance.run(emp!, () => meOf(u)) });
     }
 
     // Al recargar la página: confirma que la sesión sigue vigente y devuelve los datos y permisos ACTUALES de la persona.
@@ -964,7 +988,9 @@ Deno.serve(async (req) => {
       }).eq("id", u.id).select().single();
       if (e2) throw e2;
       await audit({ tipo: "usuario", id: u.id, nombre: u.nombre }, "usuario.cambiar_clave", "usuario", u.id);
-      return json({ me: await meOf(nuevo) });
+      dropLiveCache();
+      // Las demás sesiones abiertas con la clave anterior dejan de servir; esta recibe una nueva.
+      return json({ me: await meOf(nuevo), token: await signSession("user", u.id, USER_TTL_S, s.emp, await versionClave(nuevo.clave_hash)) });
     }
 
     if (action === "crm") {

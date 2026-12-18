@@ -215,7 +215,10 @@ const supabaseAuth = {
     return null;
   },
   async userChangePassword(actual, nueva) {
-    return (await call({ action: "userChangePassword", token: sessionToken, actual, nueva })).me;
+    const r = await call({ action: "userChangePassword", token: sessionToken, actual, nueva });
+    // Al cambiar la clave, las demás sesiones se cierran y esta continúa con un token nuevo.
+    if (r.token) { sessionToken = r.token; guardarSesion({ tipo: "user", token: r.token }); }
+    return r.me;
   },
   // Operaciones del panel de administración del CRM (solo cuenta maestra).
   // Lecturas: se guardan unos segundos y se comparten. Cambios: se ejecutan siempre y vacían la caché.

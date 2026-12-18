@@ -88,6 +88,7 @@ export async function empresasOp(h: HerramientasEmpresas, op: string, body: any)
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "correo_invalido" }, 400);
     const clave = nuevaClave();
     const recuperacion = await h.enEmpresa(id, () => h.guardarAdmin(email, clave));
+    h.olvidar(); // cierra al instante las sesiones abiertas con la clave anterior
     await h.audit("empresa.nueva_clave", id, { codigo: actual.data.codigo });
     return json({ admin: { email, clave, recuperacion } });
   }
